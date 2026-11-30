@@ -56,6 +56,8 @@ source: price_history is forever.table('price_history') extend {
     quantity_now is quantity.sum() { where: days_ago = 0 }
     #(doc) Change in median price over 7 days, as a fraction
     change_7d is price_now / nullif(price_7d_ago, 0) - 1
+    #(doc) Change in median price over 7 days, in gold per item
+    change_7d_gold is price_now - price_7d_ago
 
   #(doc) The newest and oldest day in the price history
   view: coverage is {
@@ -85,12 +87,16 @@ source: price_history is forever.table('price_history') extend {
   #(doc) Median price now against 7 days ago, for items with at least 20 listed now
   view: movers is {
     group_by: item_id, items.name, items.item_class, items.quality
-    aggregate: price_now, price_7d_ago, change_7d, quantity_now
+    aggregate: price_now, price_7d_ago, change_7d, change_7d_gold, quantity_now
     having: price_now > 0 and price_7d_ago > 0 and quantity_now >= 20
   }
 
+  #(doc) Biggest moves by percentage
   view: risers is movers + { order_by: change_7d desc; limit: 25 }
   view: fallers is movers + { order_by: change_7d asc; limit: 25 }
+  #(doc) Biggest moves in gold per item
+  view: risers_gold is movers + { order_by: change_7d_gold desc; limit: 25 }
+  view: fallers_gold is movers + { order_by: change_7d_gold asc; limit: 25 }
 }
 
 source: market is forever.table('market_daily') extend {

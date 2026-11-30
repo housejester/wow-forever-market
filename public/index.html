@@ -37,6 +37,10 @@
   select, input[type=search] { font: inherit; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line);
            background: var(--card); color: var(--ink); }
   input[type=search] { width: min(420px, 100%); }
+  .chips { display: flex; gap: 4px; }
+  .chips button { border: 1px solid var(--line); background: var(--card); color: var(--ink);
+                  border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .chips button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
   .grid { display: grid; gap: 14px; grid-template-columns: repeat(12, 1fr); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
   .card h2 { font-size: 14px; margin: 0 0 2px; }
@@ -100,9 +104,16 @@
         <table id="t-classes"><thead><tr><th>Class</th><th class="num">Items</th><th class="num">Listed</th><th class="num">Traded / day</th></tr></thead><tbody></tbody></table>
       </div>
 
+      <div class="span-12 controls" style="margin-bottom:0">
+        <span class="label" style="color:var(--muted);font-size:12px">Rank movers by</span>
+        <div class="chips" id="m-rank" role="group" aria-label="Rank movers by">
+          <button type="button" data-v="pct" aria-pressed="true">% change</button>
+          <button type="button" data-v="gold" aria-pressed="false">Gold change</button>
+        </div>
+      </div>
       <div class="card span-6">
         <h2>Biggest risers, 7 days</h2>
-        <p class="hint">Median price now against a week ago, items with 20+ listed.</p>
+        <p class="hint" id="m-hint">Median price now against a week ago, items with 20+ listed.</p>
         <table id="t-risers"><thead><tr><th>Item</th><th class="num">Now</th><th class="num">7 days ago</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
       </div>
       <div class="card span-6">
@@ -209,6 +220,36 @@
   });
 
   // ---- market tab ---------------------------------------------------------
+  // ---- risers and fallers: by percentage or by gold per item ------------
+  const movers = { rank: "pct", pct: null, gold: null };
+  const signedMoney = (v) => v == null ? "–" : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : "−"}${money(Math.abs(v))}</span>`;
+  function drawMovers() {
+    const set = movers[movers.rank];
+    if (!set) return;
+    const change = (r) => movers.rank === "gold" ? signedMoney(r.change_7d_gold) : signedPct(r.change_7d);
+    const rows = (list) => list.slice(0, 12).map(r => `
+      <tr><td>${itemLink(r)}</td><td class="num">${money(r.price_now)}</td><td class="num">${money(r.price_7d_ago)}</td>
+      <td class="num">${change(r)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Needs 7 days of history.</td></tr>`;
+    document.querySelector("#t-risers tbody").innerHTML = rows(set.risers);
+    document.querySelector("#t-fallers tbody").innerHTML = rows(set.fallers);
+    document.getElementById("m-hint").textContent = movers.rank === "gold"
+      ? "Change in median price per item, in gold, now against a week ago, items with 20+ listed."
+      : "Median price now against a week ago, as a percentage, items with 20+ listed.";
+  }
+  document.getElementById("m-rank").addEventListener("click", async (ev) => {
+    const v = ev.target?.dataset?.v;
+    if (!v || v === movers.rank) return;
+    movers.rank = v;
+    for (const b of document.querySelectorAll("#m-rank button")) b.setAttribute("aria-pressed", String(b.dataset.v === v));
+    if (v === "gold" && !movers.gold) {
+      try {
+        const [risers, fallers] = await Promise.all([run("price_history", "risers_gold"), run("price_history", "fallers_gold")]);
+        movers.gold = { risers, fallers };
+      } catch (e) { showError("Movers", e); return; }
+    }
+    drawMovers();
+  });
+
   let classChart = null;
   async function loadMarket() {
     try {
@@ -225,11 +266,8 @@
       document.querySelector("#t-classes tbody").innerHTML = classRows.map(r => `
         <tr><td>${esc(r.item_class ?? "Unknown")}</td><td class="num">${r.item_count.toLocaleString()}</td>
         <td class="num">${bigGold(r.gold_listed)}</td><td class="num">${bigGold(traded[r.item_class])}</td></tr>`).join("");
-      const moverRows = (rows) => rows.map(r => `
-        <tr><td>${itemLink(r)}</td><td class="num">${money(r.price_now)}</td><td class="num">${money(r.price_7d_ago)}</td>
-        <td class="num">${signedPct(r.change_7d)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Needs 7 days of history.</td></tr>`;
-      document.querySelector("#t-risers tbody").innerHTML = moverRows(risers.slice(0, 12));
-      document.querySelector("#t-fallers tbody").innerHTML = moverRows(fallers.slice(0, 12));
+      movers.pct = { risers, fallers };
+      drawMovers();
       document.querySelector("#t-sellers tbody").innerHTML = sellers.map(r => `
         <tr><td>${itemLink(r)}</td><td>${esc(r.item_class ?? "")}</td><td class="num">${Math.round(r.daily_sales).toLocaleString()}</td>
         <td class="num">${money(r.sale_price)}</td><td class="num">${money(r.market_price)}</td><td class="num">${pct(r.avg_sale_rate)}</td>
