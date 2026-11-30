@@ -1,28 +1,25 @@
 // WoW: Forever auction house market, US region.
 //
-// Tables live in the `forever` database (a Credible-managed DuckLake) and are
-// replaced daily by scripts/build_tables.py --load:
-//   items            one row per item (Blizzard's item API)
-//   houses           the 15 auction houses: faction (Alliance, Horde, Blackwater) and
-//                    ruleset (Normal, PvP, Roleplay, Roleplay PvP), plus the combined scopes
-//   market_daily     Blizzard snapshot per auction house per item per day: lowest,
-//                    10th-percentile and median unit price (weighted by quantity), quantity, listings
-//   market_scope_daily  the same per scope: "All rulesets" (every house combined) or one
-//                    ruleset's houses combined (Normal, PvP, Roleplay, Roleplay PvP)
-//   tsm_daily        TradeSkillMaster region values per item per day, with sale signals
-//                    from TSM users (average sale price, sale rate, sold per day)
-//   tsm_realm_daily  TradeSkillMaster market value per ruleset and faction per item per day
-//   price_history    daily price per scope per item; "All rulesets" goes back to Nov 23, 2026
+// Tables live in the `forever` database (a Credible-managed DuckLake). scripts/sync.py
+// writes them every hour; the history tables are keyed and only ever appended to:
+//   history.market_snapshots  every hourly snapshot: per auction house and per scope, the
+//                             lowest, 10th-percentile and median unit price (weighted by
+//                             quantity, in copper), quantity and listings. Nov 23-29, 2026
+//                             hold Forever AH's daily history as "All rulesets" rows.
+//   latest_market             the newest snapshot alone, for "now" views
+//   history.items             item details (Blizzard's item API)
+//   houses                    house_id -> faction and ruleset; the scopes are faction 'All':
+//                             0 = "All rulesets", 1000 + ruleset id = one ruleset's houses
+//   tsm_latest                today's TradeSkillMaster region values and sale signals
+//   history.tsm_region, history.tsm_realm   TradeSkillMaster files, one per day
+//   events                    launches and raid openings, for chart markers
 //
-// Views over scoped tables group by `scope`, so an unfiltered query shows each scope
-// side by side and never adds them together; refine with where: scope = 'PvP'.
-//   events           launches and raid openings, for chart markers
-//
+// Views over scopes group by `scope`, so an unfiltered query shows each scope side by
+// side and never adds them together; refine with where: scope = 'PvP'.
 // Prices are stored in copper; the *_gold dimensions divide by 10,000.
-// `days_ago` is 0 for the newest day in each table. Views that list every item set
-// limit: 20000, above Publisher's default of 1,000 rows.
+// Views that list every item set limit: 50000, above Publisher's default of 1,000 rows.
 
-source: items is forever.table('items') extend {
+source: items is forever.table('history.items') extend {
   primary_key: item_id
   dimension:
     vendor_gold is vendor_sell_price / 10000
@@ -40,58 +37,174 @@ source: events is forever.table('events') extend {
   }
 }
 
-source: price_history is forever.table('price_history') extend {
+source: latest is forever.table('latest_market') extend {
   join_one: items with item_id
+  join_one: houses with house_id
 
   dimension:
+    #(doc) "All rulesets" or a ruleset's name for the combined rows; null for a single house
+    scope is pick houses.ruleset when houses.faction = 'All' else null
+    is_house is houses.faction != 'All'
     median_gold is median_unit / 10000
     p10_gold is p10_unit / 10000
     min_gold is min_unit / 10000
-    #(doc) Gold value of everything listed: quantity times median unit price
     listed_gold is quantity * median_unit / 10000
 
   measure:
     median_price is median_gold.avg()
     p10_price is p10_gold.avg()
-    min_price is min_gold.avg()
+    min_price is min_gold.min()
     quantity_listed is quantity.sum()
     gold_listed is listed_gold.sum()
-    price_now is median_gold.avg() { where: days_ago = 0 }
-    price_7d_ago is median_gold.avg() { where: days_ago = 7 }
-    quantity_now is quantity.sum() { where: days_ago = 0 }
-    #(doc) Change in median price over 7 days, as a fraction
-    change_7d is price_now / nullif(price_7d_ago, 0) - 1
-    #(doc) Change in median price over 7 days, in gold per item
-    change_7d_gold is price_now - price_7d_ago
+    snapshot_time is snapshot_at.max()
+    alliance_price is median_gold.avg() { where: houses.faction = 'Alliance' }
+    horde_price is median_gold.avg() { where: houses.faction = 'Horde' }
+    blackwater_price is median_gold.avg() { where: houses.faction = 'Blackwater' }
+    alliance_listed is quantity.sum() { where: houses.faction = 'Alliance' }
+    horde_listed is quantity.sum() { where: houses.faction = 'Horde' }
+    #(doc) Horde median over Alliance median, minus 1: positive = cheaper on Alliance
+    horde_premium is horde_price / nullif(alliance_price, 0) - 1
+    normal_price is median_gold.avg() { where: houses.ruleset = 'Normal' }
+    pvp_price is median_gold.avg() { where: houses.ruleset = 'PvP' }
+    roleplay_price is median_gold.avg() { where: houses.ruleset = 'Roleplay' }
+    roleplay_pvp_price is median_gold.avg() { where: houses.ruleset = 'Roleplay PvP' }
 
-  #(doc) The newest and oldest day in the price history
-  view: coverage is {
-    group_by: scope
-    aggregate:
-      latest_day is price_date.max()
-      first_day is price_date.min()
-      items_tracked is count(item_id)
+  #(doc) When the newest snapshot was taken
+  view: freshness is {
+    aggregate: snapshot_time, item_count is count(item_id)
   }
 
-  #(doc) One item's daily price per scope; refine with where: item_id = N and scope = '...'
+  #(doc) Every item listed now per scope, for the item picker; refine with where: scope = '...'
+  view: catalog is {
+    where: scope is not null
+    group_by: scope, item_id, items.name, items.item_class, items.quality
+    aggregate: quantity_listed, median_price
+    order_by: quantity_listed desc
+    limit: 50000
+  }
+
+  #(doc) The market now by item class per scope; refine with where: scope = '...'
+  view: class_overview is {
+    where: scope is not null
+    group_by: scope, items.item_class
+    aggregate:
+      item_count is count()
+      gold_listed
+      quantity_listed
+    order_by: gold_listed desc
+  }
+
+  #(doc) Listings per auction house now
+  view: house_overview is {
+    where: is_house
+    group_by: houses.ruleset, houses.faction, house_id
+    aggregate:
+      item_count is count()
+      quantity_listed
+      listing_count is listings.sum()
+      gold_listed
+    order_by: ruleset, faction
+  }
+
+  #(doc) One item now in every auction house; refine with where: item_id = N
+  view: item_by_house is {
+    where: is_house
+    group_by: houses.ruleset, houses.faction, house_id
+    aggregate: min_price, p10_price, median_price, quantity_listed
+    order_by: ruleset, faction
+  }
+
+  #(doc) Alliance against Horde now, items with at least 20 listed on each side.
+  #(doc) Refine with where: houses.ruleset = 'PvP' for one ruleset.
+  view: faction_prices is {
+    where: is_house
+    group_by: item_id, items.name, items.item_class, items.quality
+    aggregate: alliance_price, horde_price, blackwater_price, horde_premium, alliance_listed, horde_listed
+    having: alliance_listed >= 20 and horde_listed >= 20
+    limit: 50000
+  }
+
+  #(doc) Each ruleset's median price now, items with at least 20 listed in Normal
+  view: ruleset_prices is {
+    where: is_house
+    group_by: item_id, items.name, items.item_class, items.quality
+    aggregate:
+      normal_price
+      pvp_price
+      roleplay_price
+      roleplay_pvp_price
+      normal_listed is quantity.sum() { where: houses.ruleset = 'Normal' }
+    having: normal_price > 0 and normal_listed >= 20
+    limit: 50000
+  }
+}
+
+source: snapshots is forever.table('history.market_snapshots') extend {
+  join_one: items with item_id
+  join_one: houses with house_id
+
+  dimension:
+    scope is pick houses.ruleset when houses.faction = 'All' else null
+    price_date is snapshot_at.day
+    median_gold is median_unit / 10000
+    p10_gold is p10_unit / 10000
+    min_gold is min_unit / 10000
+    listed_gold is quantity * median_unit / 10000
+
+  measure:
+    #(doc) Average over the snapshots in the group: a day's value is the mean of its hours
+    median_price is median_gold.avg()
+    p10_price is p10_gold.avg()
+    min_price is min_gold.avg()
+    quantity_listed is quantity.avg()
+    #(doc) Gold listed, averaged over the group's snapshot hours
+    gold_listed is listed_gold.sum() / count(snapshot_at)
+    price_now is median_gold.avg() { where: snapshot_at > now - 24 hours }
+    price_7d_ago is median_gold.avg() { where: snapshot_at ? now - 8 days to now - 7 days }
+    quantity_now is quantity.avg() { where: snapshot_at > now - 24 hours }
+    #(doc) Change in median price, the last 24 hours against the same 24 hours a week before
+    change_7d is price_now / nullif(price_7d_ago, 0) - 1
+    #(doc) The same change in gold per item
+    change_7d_gold is price_now - price_7d_ago
+
+  #(doc) First and last snapshot per scope
+  view: coverage is {
+    where: scope is not null
+    group_by: scope
+    aggregate:
+      first_snapshot is snapshot_at.min()
+      latest_snapshot is snapshot_at.max()
+      snapshot_count is count(snapshot_at)
+  }
+
+  #(doc) One item's price per day per scope; refine with where: item_id = N and scope = '...'
   view: item_history is {
+    where: scope is not null
     group_by: scope, price_date, data_source
     aggregate: median_price, p10_price, min_price, quantity_listed
     order_by: price_date
   }
 
-  #(doc) Gold listed per day by item class. Only full snapshots: the backfilled days
-  #(doc) cover just the 200 most-sold items, so summing them against a full day would
-  #(doc) show a jump that is coverage, not the market.
+  #(doc) One item's price per hour over the last 7 days; refine with where: item_id = N and scope = '...'
+  view: item_hourly is {
+    where: scope is not null and snapshot_at > now - 7 days
+    group_by: scope, snapshot_at
+    aggregate: median_price, p10_price, min_price, quantity_listed
+    order_by: snapshot_at
+  }
+
+  #(doc) Gold listed per day by item class, Blizzard snapshots only: the Forever AH days
+  #(doc) cover just the 200 most-sold items, so summing them would show coverage, not the market.
   view: class_trend is {
-    where: data_source = 'Blizzard snapshot'
+    where: scope is not null and data_source = 'Blizzard snapshot'
     group_by: scope, price_date, items.item_class
-    aggregate: gold_listed, quantity_listed
+    aggregate: gold_listed
     order_by: price_date
   }
 
-  #(doc) Median price now against 7 days ago, for items with at least 20 listed now
+  #(doc) The last 24 hours against the same 24 hours a week before, items with 20+ listed
   view: movers is {
+    where: scope is not null
     group_by: scope, item_id, items.name, items.item_class, items.quality
     aggregate: price_now, price_7d_ago, change_7d, change_7d_gold, quantity_now
     having: price_now > 0 and price_7d_ago > 0 and quantity_now >= 20
@@ -105,113 +218,7 @@ source: price_history is forever.table('price_history') extend {
   view: fallers_gold is movers + { order_by: change_7d_gold asc; limit: 25 }
 }
 
-source: market is forever.table('market_daily') extend {
-  join_one: items with item_id
-  join_one: houses with house_id
-
-  dimension:
-    median_gold is median_unit / 10000
-    p10_gold is p10_unit / 10000
-    min_gold is min_unit / 10000
-    listed_gold is quantity * median_unit / 10000
-
-  measure:
-    median_price is median_gold.avg()
-    p10_price is p10_gold.avg()
-    min_price is min_gold.min()
-    quantity_listed is quantity.sum()
-    gold_listed is listed_gold.sum()
-    alliance_price is median_gold.avg() { where: houses.faction = 'Alliance' }
-    horde_price is median_gold.avg() { where: houses.faction = 'Horde' }
-    blackwater_price is median_gold.avg() { where: houses.faction = 'Blackwater' }
-    alliance_listed is quantity.sum() { where: houses.faction = 'Alliance' }
-    horde_listed is quantity.sum() { where: houses.faction = 'Horde' }
-    #(doc) Horde median over Alliance median, minus 1: positive = cheaper on Alliance
-    horde_premium is horde_price / nullif(alliance_price, 0) - 1
-    normal_price is median_gold.avg() { where: houses.ruleset = 'Normal' }
-    pvp_price is median_gold.avg() { where: houses.ruleset = 'PvP' }
-    roleplay_price is median_gold.avg() { where: houses.ruleset = 'Roleplay' }
-    roleplay_pvp_price is median_gold.avg() { where: houses.ruleset = 'Roleplay PvP' }
-
-  #(doc) Listings per auction house today
-  view: house_overview is {
-    where: days_ago = 0
-    group_by: houses.ruleset, houses.faction, house_id
-    aggregate:
-      item_count is count()
-      quantity_listed
-      listing_count is listings.sum()
-      gold_listed
-    order_by: ruleset, faction
-  }
-
-  #(doc) One item today in every auction house; refine with where: item_id = N
-  view: item_by_house is {
-    where: days_ago = 0
-    group_by: houses.ruleset, houses.faction, house_id
-    aggregate: min_price, p10_price, median_price, quantity_listed
-    order_by: ruleset, faction
-  }
-
-  #(doc) Alliance against Horde today, items with at least 20 listed on each side.
-  #(doc) Refine with where: houses.ruleset = 'PvP' for one ruleset.
-  view: faction_prices is {
-    where: days_ago = 0
-    group_by: item_id, items.name, items.item_class, items.quality
-    aggregate: alliance_price, horde_price, blackwater_price, horde_premium, alliance_listed, horde_listed
-    having: alliance_listed >= 20 and horde_listed >= 20
-    limit: 20000
-  }
-
-  #(doc) Each ruleset's median price today, items with at least 20 listed in Normal
-  view: ruleset_prices is {
-    where: days_ago = 0
-    group_by: item_id, items.name, items.item_class, items.quality
-    aggregate:
-      normal_price
-      pvp_price
-      roleplay_price
-      roleplay_pvp_price
-      normal_listed is quantity.sum() { where: houses.ruleset = 'Normal' }
-    having: normal_price > 0 and normal_listed >= 20
-    limit: 20000
-  }
-}
-
-source: market_scope is forever.table('market_scope_daily') extend {
-  join_one: items with item_id
-
-  dimension:
-    median_gold is median_unit / 10000
-    listed_gold is quantity * median_unit / 10000
-
-  measure:
-    median_price is median_gold.avg()
-    quantity_listed is quantity.sum()
-    gold_listed is listed_gold.sum()
-
-  #(doc) Every item listed today per scope, for the item picker; refine with where: scope = '...'
-  view: catalog is {
-    where: days_ago = 0
-    group_by: scope, item_id, items.name, items.item_class, items.quality
-    aggregate: quantity_listed, median_price
-    order_by: quantity_listed desc
-    limit: 50000
-  }
-
-  #(doc) Today's market by item class per scope; refine with where: scope = '...'
-  view: class_overview is {
-    where: days_ago = 0
-    group_by: scope, items.item_class
-    aggregate:
-      item_count is count()
-      gold_listed
-      quantity_listed
-    order_by: gold_listed desc
-  }
-}
-
-source: tsm is forever.table('tsm_daily') extend {
+source: tsm is forever.table('tsm_latest') extend {
   join_one: items with item_id
 
   dimension:
@@ -227,24 +234,34 @@ source: tsm is forever.table('tsm_daily') extend {
     gold_traded is traded_gold.sum()
     avg_sale_rate is sale_rate.avg()
 
-  #(doc) Most sold items today, from TradeSkillMaster users' sales
+  #(doc) Most sold items, from TradeSkillMaster users' sales, all rulesets
   view: top_sellers is {
-    where: days_ago = 0
     group_by: item_id, items.name, items.item_class, items.quality
     aggregate: daily_sales, sale_price, market_price, avg_sale_rate, gold_traded
     order_by: daily_sales desc
     limit: 50
   }
 
-  #(doc) Gold traded per day by item class, from TradeSkillMaster users' sales
+  #(doc) Gold traded per day by item class, from TradeSkillMaster users' sales, all rulesets
   view: class_sales is {
-    where: days_ago = 0
     group_by: items.item_class
     aggregate: gold_traded, daily_sales
     order_by: gold_traded desc
   }
+}
 
-  #(doc) One item's TradeSkillMaster values per collected day; refine with where: item_id = N
+source: tsm_history is forever.table('history.tsm_region') extend {
+  dimension:
+    market_gold is market_value / 10000
+    sale_gold is avg_sale_price / 10000
+
+  measure:
+    market_price is market_gold.avg()
+    sale_price is sale_gold.avg()
+    daily_sales is sold_per_day.sum()
+    avg_sale_rate is sale_rate.avg()
+
+  #(doc) One item's TradeSkillMaster values per day; refine with where: item_id = N
   view: item_tsm is {
     group_by: snapshot_date
     aggregate: market_price, sale_price, daily_sales, avg_sale_rate
@@ -252,9 +269,7 @@ source: tsm is forever.table('tsm_daily') extend {
   }
 }
 
-source: tsm_realm is forever.table('tsm_realm_daily') extend {
-  join_one: items with item_id
-
+source: tsm_realm is forever.table('history.tsm_realm') extend {
   dimension:
     market_gold is market_value / 10000
 

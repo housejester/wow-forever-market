@@ -1,15 +1,16 @@
 """Snapshot every WoW: Forever auction house from Blizzard's Battle.net API.
 
-Writes, for the UTC date of the run (or --date):
+take_snapshot() writes one parquet file for one run: a row per auction house per
+item, plus house_id 0 for every house combined and 1000 + ruleset id for each
+ruleset's houses combined (houses.csv): lowest, 10th-percentile and median unit
+price (weighted by quantity, in copper), quantity and number of listings, from
+the full listing set (regular auctions plus commodities). Every row carries
+snapshot_at, the run's start truncated to the hour (UTC), so a retried hour has
+the same key.
 
-  <history>/bnet_market/<date>.parquet  one row per auction house per item, plus
-      house_id 0 for every house combined and 1000 + ruleset id for each
-      ruleset's houses combined: lowest, 10th-percentile and median unit
-      price (weighted by quantity, in copper), quantity and number of listings,
-      from the full listing set (regular auctions plus commodities)
-  <history>/items/<region>.parquet       item names, quality, class and levels,
-      fetched once per new item from Blizzard's item API (Forever's namespace,
-      then Classic Era's for original items Forever's lacks) and kept across days
+fetch_items() writes item names, quality, class and levels from Blizzard's item
+API: Forever's namespace first, then Classic Era's for the original items
+Forever's lacks (about 40% of those listed on Nov 30, 2026).
 
 Credentials come from BNET_CLIENT_ID and BNET_CLIENT_SECRET in the environment,
 or from ~/.config/wow-forever/bnet.env when they are not set. A Battle.net client
@@ -22,7 +23,7 @@ The houses do not say which ruleset they belong to; houses.csv records which is
 which, labeled once on 2026-11-30 by matching each house's lowest buyouts against
 TradeSkillMaster's per-ruleset files.
 
-Run: python scripts/bnet.py --history ../wow-forever-market-data/history
+Run: python scripts/bnet.py --out build/snap
 """
 
 import argparse
@@ -39,7 +40,8 @@ import urllib.request
 
 import duckdb
 
-UA = "wow-forever-market-data-app/0.1 (+https://github.com/housejester/wow-forever-market)"
+UA = "wow-forever-market-data-app/0.2 (+https://github.com/housejester/wow-forever-market)"
+REPO = pathlib.Path(__file__).resolve().parent.parent
 
 
 def credentials() -> tuple[str, str]:
@@ -85,17 +87,10 @@ class BattleNet:
         return json.loads(self.raw(path, namespace))
 
 
-def faction(name: str) -> str:
-    for f in ("Alliance", "Horde", "Blackwater"):
-        if name.startswith(f):
-            return f
-    return "Unknown"
-
-
 # Quantity-weighted percentiles of unit price, per house, for every house combined
 # (house_id 0) and for each ruleset's houses combined (1000 + ruleset id, from
-# houses.csv): sort an item's listings by unit price and take the first
-# price at which the running quantity reaches 10% and 50% of the total.
+# houses.csv): sort an item's listings by unit price and take the first price at
+# which the running quantity reaches 10% and 50% of the total.
 SUMMARY = """
   with w as (
     select house_id, item_id, unit, qty,
@@ -107,21 +102,18 @@ SUMMARY = """
           union all
           select m.scope_id, item_id, unit, qty from listings join scope_map m using (house_id))
   )
-  select house_id, item_id,
-         min(unit) as min_unit,
-         min(unit) filter (where cum >= 0.1 * total) as p10_unit,
-         min(unit) filter (where cum >= 0.5 * total) as median_unit,
+  select cast(house_id as integer) as house_id, cast(item_id as bigint) as item_id,
+         cast(min(unit) as bigint) as min_unit,
+         cast(min(unit) filter (where cum >= 0.1 * total) as bigint) as p10_unit,
+         cast(min(unit) filter (where cum >= 0.5 * total) as bigint) as median_unit,
          cast(any_value(total) as bigint) as quantity,
-         count(*) as listings
+         cast(count(*) as bigint) as listings
   from w group by house_id, item_id
 """
 
 
-def collect_bnet(region: str, day: str, out: pathlib.Path) -> set[int]:
-    dest = out / "bnet_market" / f"{day}.parquet"
-    if dest.exists():
-        print(f"skip {dest} (exists)")
-        return set(r[0] for r in duckdb.connect().execute(f"select distinct item_id from '{dest}'").fetchall())
+def take_snapshot(region: str, dest: pathlib.Path, snapshot_at: dt.datetime) -> pathlib.Path:
+    """Every house's listings, summarized per house and per scope, into dest."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     bn = BattleNet(region)
     ns = f"dynamic-forever-{region}"
@@ -129,19 +121,10 @@ def collect_bnet(region: str, day: str, out: pathlib.Path) -> set[int]:
     index = bn.get(f"/data/wow/ruleset/{rulesets[0]}/auctions/index", ns)["auctions"]
     con = duckdb.connect()
     con.execute("create table listings (house_id integer, item_id bigint, unit bigint, qty bigint)")
-    con.execute("create table houses (house_id integer, house_name varchar, faction varchar, scanned_at timestamptz)")
-    con.execute("insert into houses values (0, 'All Auction Houses', 'All', now())")
-    # Each ruleset's houses combined, keyed 1000 + ruleset id (houses.csv).
-    houses_csv = pathlib.Path(__file__).resolve().parent.parent / "houses.csv"
     con.execute(f"""
       create table scope_map as
-      select house_id, 1000 + ruleset_id as scope_id from read_csv('{houses_csv}', header=true)
+      select house_id, 1000 + ruleset_id as scope_id from read_csv('{REPO / 'houses.csv'}', header=true)
       where house_id between 1 and 999 and ruleset_id is not null
-    """)
-    con.execute(f"""
-      insert into houses
-      select house_id, 'All Auction Houses: ' || ruleset, 'All', now()
-      from read_csv('{houses_csv}', header=true) where house_id >= 1000
     """)
     # Regular auctions carry a buyout for the whole stack (none for bid-only
     # auctions, which are left out); commodities carry a unit price.
@@ -164,41 +147,40 @@ def collect_bnet(region: str, day: str, out: pathlib.Path) -> set[int]:
                       where {unit} is not null and a.quantity > 0
                     """)
                 f.unlink()
-            con.execute("insert into houses values (?, ?, ?, now())", [ah["id"], ah["name"], faction(ah["name"])])
             n = con.execute("select count(*) from listings").fetchone()[0] - before
-            print(f"bnet_market {day}: house {ah['id']} {ah['name']}: {n} listings")
+            print(f"snapshot: house {ah['id']} {ah['name']}: {n} listings")
     con.execute(f"""
       copy (
-        select date '{day}' as snapshot_date, '{region}' as region,
-               h.house_id, h.house_name, h.faction, h.scanned_at, s.* exclude (house_id)
-        from ({SUMMARY}) s join houses h using (house_id)
-        order by h.house_id, s.item_id
+        select timestamptz '{snapshot_at.isoformat()}' as snapshot_at, '{region}' as region, s.*,
+               'Blizzard snapshot' as data_source
+        from ({SUMMARY}) s order by house_id, item_id
       ) to '{dest}' (format parquet)
     """)
-    total = con.execute(f"select count(*), count(distinct item_id), count(distinct house_id) from '{dest}'").fetchone()
-    print(f"bnet_market {day}: {total[0]} rows, {total[1]} items, {total[2]} houses including the combined one")
-    return set(r[0] for r in con.execute(f"select distinct item_id from '{dest}'").fetchall())
+    rows, items, houses = con.execute(
+        f"select count(*), count(distinct item_id), count(distinct house_id) from '{dest}'").fetchone()
+    print(f"snapshot {snapshot_at:%Y-%m-%d %H:00} UTC: {rows} rows, {items} items, {houses} houses and scopes")
+    return dest
 
 
-def update_items(region: str, item_ids: set[int], out: pathlib.Path) -> None:
-    """Fetch details for items not yet in the items file (about 20 a second)."""
-    dest = out / "items" / f"{region}.parquet"
+ITEM_COLUMNS = """
+  cast(item_id as bigint) as item_id, cast(name as varchar) as name, cast(quality as varchar) as quality,
+  cast(item_class as varchar) as item_class, cast(item_subclass as varchar) as item_subclass,
+  cast(item_level as bigint) as item_level, cast(required_level as bigint) as required_level,
+  cast(vendor_sell_price as bigint) as vendor_sell_price, cast(fetch_status as integer) as fetch_status,
+  cast(namespace as varchar) as namespace
+"""
+
+
+def fetch_items(region: str, item_ids, dest: pathlib.Path):
+    """Details for the given items (about 10 a second) into dest; None if there are none."""
+    item_ids = sorted(item_ids)
+    if not item_ids:
+        return None
     dest.parent.mkdir(parents=True, exist_ok=True)
-    con = duckdb.connect()
-    known = set()
-    if dest.exists():
-        # Rows that never resolved are retried each run.
-        known = set(r[0] for r in con.execute(f"select item_id from '{dest}' where name is not null").fetchall())
-    missing = sorted(item_ids - known)
-    print(f"items: {len(known)} known, fetching {len(missing)}")
-    if not missing:
-        return
     bn = BattleNet(region)
-    # Forever's own item namespace lacks many original items (about 40% of those
-    # listed on Nov 30, 2026); Classic Era's has them with the same ids.
     namespaces = [f"static-forever-{region}", f"static-classic1x-{region}"]
     rows = []
-    for i, item_id in enumerate(missing, 1):
+    for i, item_id in enumerate(item_ids, 1):
         it, status, used = None, None, None
         for ns in namespaces:
             try:
@@ -209,9 +191,7 @@ def update_items(region: str, item_ids: set[int], out: pathlib.Path) -> None:
                 if e.code != 404:
                     break
         time.sleep(0.05)
-        if it is None:
-            rows.append({"item_id": item_id, "name": None, "fetch_status": status})
-            continue
+        it = it or {}
         rows.append({
             "item_id": item_id, "name": it.get("name"),
             "quality": (it.get("quality") or {}).get("type"),
@@ -221,30 +201,29 @@ def update_items(region: str, item_ids: set[int], out: pathlib.Path) -> None:
             "vendor_sell_price": it.get("sell_price"), "fetch_status": status, "namespace": used,
         })
         if i % 500 == 0:
-            print(f"items: {i}/{len(missing)}")
+            print(f"items: {i}/{len(item_ids)}")
     tmp = dest.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(rows))
-    new = f"select * from read_json_auto('{tmp}', maximum_object_size=1000000000)"
-    fetched = ",".join(str(i) for i in missing)
-    if dest.exists():
-        con.execute(f"""create table merged as
-                        select * from '{dest}' where item_id not in ({fetched})
-                        union all by name {new}""")
-    else:
-        con.execute(f"create table merged as {new}")
-    con.execute(f"copy merged to '{dest}' (format parquet)")
+    duckdb.connect().execute(f"""
+      copy (select {ITEM_COLUMNS} from read_json_auto('{tmp}', maximum_object_size=1000000000))
+      to '{dest}' (format parquet)
+    """)
     tmp.unlink()
-    print(f"items: {con.execute('select count(*), count(name) from merged').fetchone()} (rows, named) in {dest.name}")
+    print(f"items: {len(rows)} fetched, {sum(1 for r in rows if r['name'])} named")
+    return dest
+
+
+def hour_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--history", required=True, type=pathlib.Path)
+    ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("build/snap"))
     ap.add_argument("--region", default="us")
-    ap.add_argument("--date", default=dt.datetime.now(dt.timezone.utc).date().isoformat())
     args = ap.parse_args()
-    item_ids = collect_bnet(args.region, args.date, args.history)
-    update_items(args.region, item_ids, args.history)
+    at = hour_now()
+    take_snapshot(args.region, args.out / f"market_{at:%Y%m%dT%H}.parquet", at)
 
 
 if __name__ == "__main__":

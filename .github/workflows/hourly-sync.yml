@@ -1,0 +1,51 @@
+# Snapshots every WoW: Forever auction house each hour and appends it to the
+# app's Credible database; once a day (the 10:00 UTC run) also loads
+# TradeSkillMaster's files. History lives in the database's keyed tables, which
+# loads only ever append to (scripts/sync.py).
+#
+# Secrets:
+#   CRED_TOKEN          group access token for the jimmeh org's wow-sync group (staging)
+#   BNET_CLIENT_ID      Battle.net API client
+#   BNET_CLIENT_SECRET
+name: Hourly market sync
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      daily:
+        description: Also run the once-a-day steps (TradeSkillMaster, houses, events)
+        type: boolean
+        default: false
+
+concurrency:
+  group: market-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CRED_CELL: staging
+      CRED_ORG: jimmeh
+      CRED_ENV: wow-forever
+      CRED_TOKEN: ${{ secrets.CRED_TOKEN }}
+      BNET_CLIENT_ID: ${{ secrets.BNET_CLIENT_ID }}
+      BNET_CLIENT_SECRET: ${{ secrets.BNET_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install duckdb==2.0.1
+
+      - name: Snapshot and append
+        working-directory: scripts
+        run: python -u sync.py --out ../build/sync ${{ inputs.daily && '--daily' || '' }}

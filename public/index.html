@@ -119,7 +119,7 @@
       </div>
       <div class="card span-6">
         <h2>Biggest risers, 7 days</h2>
-        <p class="hint" id="m-hint">Median price now against a week ago, items with 20+ listed.</p>
+        <p class="hint" id="m-hint">Median price over the last 24 hours against the same 24 hours a week before, as a percentage, items with 20+ listed.</p>
         <table id="t-risers"><thead><tr><th>Item</th><th class="num">Now</th><th class="num">7 days ago</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
       </div>
       <div class="card span-6">
@@ -170,7 +170,7 @@
 </main>
 
 <footer>
-  Auction listings from Blizzard's Battle.net API, collected daily. Pricing data from
+  Auction listings from Blizzard's Battle.net API, collected hourly. Pricing data from
   <a href="https://tradeskillmaster.com" target="_blank" rel="noopener">TradeSkillMaster</a>.
   Price history before Nov 30, 2026 from <a href="https://forever-ah.com" target="_blank" rel="noopener">Forever AH</a>.
   Item links go to <a href="https://www.wowhead.com/forever" target="_blank" rel="noopener">Wowhead</a>.
@@ -230,6 +230,7 @@
   const inScope = () => `scope = '${scope}'`;
   const scoped = (view) => `${view} + { where: ${inScope()} }`;
   let currentItem = null;
+  let itemGrain = "day";
 
   // ---- risers and fallers: by percentage or by gold per item ------------
   const movers = { rank: "pct", pct: null, gold: null };
@@ -244,8 +245,8 @@
     document.querySelector("#t-risers tbody").innerHTML = rows(set.risers);
     document.querySelector("#t-fallers tbody").innerHTML = rows(set.fallers);
     document.getElementById("m-hint").textContent = movers.rank === "gold"
-      ? "Change in median price per item, in gold, now against a week ago, items with 20+ listed."
-      : "Median price now against a week ago, as a percentage, items with 20+ listed.";
+      ? "Change in median price per item, in gold: the last 24 hours against the same 24 hours a week before, items with 20+ listed."
+      : "Median price over the last 24 hours against the same 24 hours a week before, as a percentage, items with 20+ listed.";
   }
   document.getElementById("m-rank").addEventListener("click", async (ev) => {
     const v = ev.target?.dataset?.v;
@@ -254,7 +255,7 @@
     for (const b of document.querySelectorAll("#m-rank button")) b.setAttribute("aria-pressed", String(b.dataset.v === v));
     if (v === "gold" && !movers.gold) {
       try {
-        const [risers, fallers] = await Promise.all([run("price_history", scoped("risers_gold")), run("price_history", scoped("fallers_gold"))]);
+        const [risers, fallers] = await Promise.all([run("snapshots", scoped("risers_gold")), run("snapshots", scoped("fallers_gold"))]);
         movers.gold = { risers, fallers };
       } catch (e) { showError("Movers", e); return; }
     }
@@ -265,13 +266,13 @@
   async function loadMarket() {
     try {
       const [catalogRows, classRows, sales, trend, risers, fallers, sellers] = await Promise.all([
-        run("market_scope", scoped("catalog")), run("market_scope", scoped("class_overview")), run("tsm", "class_sales"),
-        run("price_history", scoped("class_trend")), run("price_history", scoped("risers")), run("price_history", scoped("fallers")),
+        run("latest", scoped("catalog")), run("latest", scoped("class_overview")), run("tsm", "class_sales"),
+        run("snapshots", scoped("class_trend")), run("snapshots", scoped("risers")), run("snapshots", scoped("fallers")),
         run("tsm", "top_sellers + { limit: 25 }"),
       ]);
       movers.gold = null;
       if (movers.rank === "gold") {
-        const [gr, gf] = await Promise.all([run("price_history", scoped("risers_gold")), run("price_history", scoped("fallers_gold"))]);
+        const [gr, gf] = await Promise.all([run("snapshots", scoped("risers_gold")), run("snapshots", scoped("fallers_gold"))]);
         movers.gold = { risers: gr, fallers: gf };
       }
       catalog = catalogRows;
@@ -341,9 +342,9 @@
       const where = `+ { where: item_id = ${id} }`;
       const houseWhere = RULESETS.includes(scope) ? ` and houses.ruleset = '${scope}'` : "";
       const [hist, rulesets, tsmRows, info] = await Promise.all([
-        run("price_history", `item_history + { where: item_id = ${id} and ${inScope()} }`),
-        run("market", `item_by_house + { where: item_id = ${id}${houseWhere} }`),
-        run("tsm", `item_tsm ${where}`),
+        run("snapshots", `item_history + { where: item_id = ${id} and ${inScope()} }`),
+        run("latest", `item_by_house + { where: item_id = ${id}${houseWhere} }`),
+        run("tsm_history", `item_tsm ${where}`),
         run("items", `{ where: item_id = ${id}; select: item_id, name, quality, item_class, item_subclass, item_level, required_level, vendor_gold }`),
       ]);
       const it = info[0] ?? { item_id: id, name: `Item ${id}` };
@@ -361,20 +362,35 @@
           <div class="card kpi span-3"><div class="label">Average sale price</div><div class="value">${money(t?.sale_price)}</div><div class="note">TradeSkillMaster, region</div></div>
           <div class="card kpi span-3"><div class="label">Sold per day</div><div class="value">${t?.daily_sales == null ? "–" : Math.round(t.daily_sales).toLocaleString()}</div><div class="note">sale rate ${pct(t?.avg_sale_rate)}</div></div>
           <div class="card span-8">
-            <h2>Price history</h2>
-            <p class="hint">${scope === "All rulesets" ? "All US auction houses together, from Nov 23" : `${esc(scope)} auction houses together, from Nov 30, when per-ruleset snapshots began`}; one point per day. Dashed lines mark events.</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <h2>Price history</h2>
+              <div class="chips" id="i-grain" role="group" aria-label="Price history grain">
+                <button type="button" data-v="day" aria-pressed="${itemGrain === "day"}">Daily</button>
+                <button type="button" data-v="hour" aria-pressed="${itemGrain === "hour"}">Hourly, 7 days</button>
+              </div>
+            </div>
+            <p class="hint">${scope === "All rulesets" ? "All US auction houses together" : `${esc(scope)} auction houses together`}${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : `, one point per day (the mean of its hourly snapshots), from ${scope === "All rulesets" ? "Nov 23" : "Nov 30, when per-ruleset snapshots began"}`}. Dashed lines mark events.</p>
             <div class="chart"><canvas id="c-item"></canvas></div>
           </div>
           <div class="card span-4">
             <h2>${scope === "All rulesets" ? "Every auction house today" : `${esc(scope)} auction houses today`}</h2>
             <p class="hint">Median price and quantity listed, by ruleset and faction.</p>
-            <table><thead><tr><th>Ruleset</th><th>Faction</th><th class="num">Median</th><th class="num">Lowest</th><th class="num">Listed</th></tr></thead><tbody>
+            <div class="scroll"><table><thead><tr><th>Ruleset</th><th>Faction</th><th class="num">Median</th><th class="num">Lowest</th><th class="num">Listed</th></tr></thead><tbody>
               ${rulesets.map(h => `<tr><td>${esc(h.ruleset)}</td><td class="${esc(h.faction)}">${esc(h.faction)}</td>
                 <td class="num">${money(h.median_price)}</td><td class="num">${money(h.min_price)}</td><td class="num">${(h.quantity_listed ?? 0).toLocaleString()}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Not listed in any auction house today.</td></tr>`}
-            </tbody></table>
+            </tbody></table></div>
           </div>
         </div>`;
-      drawItem(hist);
+      if (itemGrain === "hour") {
+        const hourly = await run("snapshots", `item_hourly + { where: item_id = ${id} and ${inScope()} }`);
+        drawItem(hourly.map(r => ({ ...r, price_date: r.snapshot_at })), true);
+      } else {
+        drawItem(hist, false);
+      }
+      document.getElementById("i-grain").addEventListener("click", (ev) => {
+        const v = ev.target?.dataset?.v;
+        if (v && v !== itemGrain) { itemGrain = v; openItem(id); }
+      });
     } catch (e) { detail.innerHTML = ""; showError("Item", e); }
   }
 
@@ -395,9 +411,11 @@
     },
   };
 
-  function drawItem(hist) {
+  function drawItem(hist, hourly) {
     itemChart?.destroy();
-    const labels = hist.map(r => String(r.price_date).slice(0, 10));
+    const labels = hist.map(r => hourly
+      ? new Date(r.price_date).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric" })
+      : String(r.price_date).slice(0, 10));
     itemChart = new Chart(document.getElementById("c-item"), {
       data: {
         labels,
@@ -415,7 +433,7 @@
         scales: {
           y: { position: "left", ticks: { color: css("--muted"), callback: v => money(v) }, grid: { color: css("--line") } },
           q: { position: "right", ticks: { color: css("--muted") }, grid: { display: false } },
-          x: { ticks: { color: css("--muted"), callback: function (v) { return this.getLabelForValue(v).slice(5); } }, grid: { display: false } },
+          x: { ticks: { color: css("--muted"), maxTicksLimit: 14, callback: function (v) { const l = this.getLabelForValue(v); return hourly ? l : l.slice(5); } }, grid: { display: false } },
         },
       },
     });
@@ -429,7 +447,7 @@
     try {
       const sel = document.getElementById("f-class");
       sel.addEventListener("change", drawFactions);
-      const rules = await run("market", "ruleset_prices");
+      const rules = await run("latest", "ruleset_prices");
       const vsNormal = (k) => median(rules.filter(r => r[k] > 0).map(r => r[k] / r.normal_price - 1));
       document.getElementById("k-pvp").innerHTML = signedPct(vsNormal("pvp_price"));
       document.getElementById("k-rp").innerHTML = signedPct(vsNormal("roleplay_price"));
@@ -442,7 +460,7 @@
 
   async function refreshFactions() {
     const where = RULESETS.includes(scope) ? ` + { where: houses.ruleset = '${scope}' }` : "";
-    try { factionRows = await run("market", `faction_prices${where}`); drawFactions(); }
+    try { factionRows = await run("latest", `faction_prices${where}`); drawFactions(); }
     catch (e) { showError("Alliance vs Horde", e); }
   }
 
@@ -475,11 +493,15 @@
   // ---- boot ---------------------------------------------------------------
   (async () => {
     try {
-      const [covRows, evs] = await Promise.all([run("price_history", "coverage"), run("events", "timeline")]);
+      const [[fresh], covRows, evs] = await Promise.all([run("latest", "freshness"), run("snapshots", "coverage"), run("events", "timeline")]);
       events = evs;
       const cov = covRows.find(r => r.scope === "All rulesets");
-      if (cov) document.getElementById("freshness").textContent =
-        `WoW: Forever auction house, US region · ${cov.items_tracked.toLocaleString()} items tracked from ${String(cov.first_day).slice(0, 10)} to ${String(cov.latest_day).slice(0, 10)} · refreshed daily`;
+      if (fresh) {
+        const when = new Date(fresh.snapshot_time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+        document.getElementById("freshness").textContent =
+          `WoW: Forever auction house, US region · ${fresh.item_count.toLocaleString()} items · snapshot ${when}, refreshed hourly` +
+          (cov ? ` · history from ${String(cov.first_snapshot).slice(0, 10)}` : "");
+      }
       await loadMarket();
       const m = location.hash.match(/item=(\d+)/);
       if (m) openItem(Number(m[1]));

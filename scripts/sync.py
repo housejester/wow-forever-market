@@ -1,0 +1,127 @@
+"""One run of the market sync: what the workflow does every hour.
+
+Every run
+  1. snapshots every auction house (bnet.take_snapshot), then loads it twice:
+     latest_market                 replaced: the current snapshot, for "now" views
+     history.market_snapshots      appended (keyed by snapshot_at, house_id, item_id);
+                                   the merge may rewrite at most as many rows as the
+                                   snapshot has, so a retried hour can rewrite itself
+                                   and nothing older
+  2. fetches details for items the history.items table does not name yet and merges
+     them in (keyed by item_id)
+
+Once a day (the 10:00 UTC run, or --daily), also
+  3. downloads TradeSkillMaster's region and per-ruleset files once (their terms: at
+     most once per update) and loads them:
+     tsm_latest                    replaced: today's region values and sale signals
+     history.tsm_region            appended (keyed by snapshot_date, item_id)
+     history.tsm_realm             appended (keyed by snapshot_date, ruleset, faction, item_id)
+  4. retries items Blizzard could not find, and reloads houses and events from the repo
+
+Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
+staging). Auth: CRED_TOKEN (a group access token), else `cred token`.
+
+Run: python scripts/sync.py [--daily] [--out build/sync]
+"""
+
+import argparse
+import datetime as dt
+import os
+import pathlib
+
+import duckdb
+
+import bnet
+import collect
+from credible import Credible
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+DATABASE = "forever"
+PACKAGE, MODEL = "wow-forever-market", "wow.malloy"
+DAILY_HOUR_UTC = 10
+
+KEYS = {
+    "history.market_snapshots": ["snapshot_at", "house_id", "item_id"],
+    "history.items": ["item_id"],
+    "history.tsm_region": ["snapshot_date", "item_id"],
+    "history.tsm_realm": ["snapshot_date", "ruleset", "faction", "item_id"],
+}
+
+
+def rows(path) -> int:
+    return duckdb.connect().execute(f"select count(*) from '{path}'").fetchone()[0]
+
+
+def append(cred: Credible, table: str, path) -> None:
+    """Merge a file into a keyed table, allowed to rewrite no more rows than the file has."""
+    cred.put_table(DATABASE, table, key=KEYS[table])
+    n = rows(path)
+    done = cred.load(DATABASE, table, [path], mode="merge", max_replaced_rows=n)
+    print(f"{table}: merged {n} rows ({done.get('status')})")
+
+
+def replace(cred: Credible, table: str, path) -> None:
+    cred.put_table(DATABASE, table)
+    cred.load(DATABASE, table, [path], mode="replace")
+    print(f"{table}: replaced with {rows(path)} rows")
+
+
+def known_items(cred: Credible):
+    """Item ids the history.items table already holds: named ones, and ones Blizzard 404'd."""
+    try:
+        got = cred.query(PACKAGE, MODEL, "run: items -> { select: item_id, name, fetch_status; limit: 100000 }")
+    except RuntimeError as e:
+        print(f"items: could not read the items table yet ({str(e)[:120]}); fetching all")
+        return set(), set()
+    named = {r["item_id"] for r in got if r.get("name")}
+    missing = {r["item_id"] for r in got if not r.get("name")}
+    return named, missing
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("build/sync"))
+    ap.add_argument("--region", default="us")
+    ap.add_argument("--daily", action="store_true", help="also run the once-a-day steps now")
+    ap.add_argument("--cred", default="cred", help="cred CLI command, for `cred token` when CRED_TOKEN is unset")
+    args = ap.parse_args()
+    os.environ.setdefault("CRED_ORG", "jimmeh")
+    os.environ.setdefault("CRED_ENV", "wow-forever")
+    cred = Credible(cred=args.cred)
+    at = bnet.hour_now()
+    daily = args.daily or at.hour == DAILY_HOUR_UTC
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+
+    snap = bnet.take_snapshot(args.region, out / f"market_{at:%Y%m%dT%H}.parquet", at)
+    replace(cred, "latest_market", snap)
+    append(cred, "history.market_snapshots", snap)
+
+    listed = {r[0] for r in duckdb.connect().execute(f"select distinct item_id from '{snap}'").fetchall()}
+    named, missing = known_items(cred)
+    todo = listed - named - (set() if daily else missing)
+    items = bnet.fetch_items(args.region, todo, out / f"items_{at:%Y%m%dT%H}.parquet")
+    if items:
+        append(cred, "history.items", items)
+
+    if daily:
+        day = at.date().isoformat()
+        collect.collect_tsm(args.region, day, out)
+        collect.collect_tsm_realms(args.region, day, out)
+        region_file = out / "tsm_region" / f"{day}.parquet"
+        realm_file = out / "tsm_realm" / f"{day}.parquet"
+        replace(cred, "tsm_latest", region_file)
+        append(cred, "history.tsm_region", region_file)
+        if realm_file.exists():
+            append(cred, "history.tsm_realm", realm_file)
+        con = duckdb.connect()
+        con.execute(f"copy (select * from read_csv('{REPO / 'houses.csv'}', header=true)) to '{out / 'houses.parquet'}' (format parquet)")
+        con.execute(f"""copy (select cast(day as date) as event_date, kind, title, url
+                             from read_csv_auto('{REPO / 'events.csv'}', header=true)) to '{out / 'events.parquet'}' (format parquet)""")
+        replace(cred, "houses", out / "houses.parquet")
+        replace(cred, "events", out / "events.parquet")
+    print(f"sync {at:%Y-%m-%d %H:00} UTC done{' (with daily steps)' if daily else ''}")
+
+
+if __name__ == "__main__":
+    main()

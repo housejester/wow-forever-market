@@ -5,15 +5,17 @@ price history for every listed item, the week's biggest risers and fallers, gold
 listed and traded by item class, and Alliance vs Horde (and PvP vs Normal) prices.
 
 ```
-wow.malloy                  the model: items, price history, market, TSM values, events
+wow.malloy                  the model: latest snapshot, hourly history, items, TSM values, events
 public/index.html           the data app (Publisher.query against wow.malloy)
 events.csv                  launches and raid openings, drawn as markers on charts
-houses.csv                  each auction house's faction and ruleset
-scripts/bnet.py             one day's snapshot of every auction house from Blizzard's API, and item details
-scripts/collect.py          one day's TradeSkillMaster files into the history directory
-scripts/backfill.py         one-time backfill of Forever AH's daily history (from Nov 23, 2026)
-scripts/build_tables.py     history directory -> tables, and `cred add table --replace` to load them
-.github/workflows/daily-sync.yml   runs collect + bnet + build + load every day at 10:15 UTC
+houses.csv                  each auction house's faction and ruleset, and the combined scopes
+scripts/sync.py             one hourly run: snapshot every house, append it to the database
+scripts/bnet.py             the Blizzard snapshot and item details
+scripts/collect.py          the day's TradeSkillMaster files
+scripts/credible.py         a small client for Credible's table and load API
+scripts/backfill.py         one-time Forever AH backfill of daily history (Nov 23-29, 2026)
+scripts/migrate_history.py  one-time move of the pre-hourly history into the keyed tables
+.github/workflows/hourly-sync.yml   runs sync.py at 17 minutes past every hour
 ```
 
 ## Data
@@ -24,9 +26,10 @@ scripts/build_tables.py     history directory -> tables, and `cred add table --r
 | [TradeSkillMaster public data](https://tradeskillmaster.com/public-data) | US Forever region file every day: market value, 60-day historical value, and sale signals from TSM users (average sale price, sale rate, sold per day). Plus one file per ruleset (Normal, PvP, Roleplay, Roleplay PvP) and faction | Free, no key; credit "Pricing data from TradeSkillMaster"; download once per update; **no bulk republishing** |
 | [Forever AH](https://forever-ah.com/api/) | One-time backfill: daily price history from Nov 23, 2026 for the 200 most-sold items, before our own snapshots began | Free, no key; credit Forever AH; about one request a second |
 
-Because of TradeSkillMaster's terms, the collected history lives in a private
-repo (`housejester/wow-forever-market-data`) and in the app's Credible database,
-never in this repo.
+Because of TradeSkillMaster's terms, the collected history lives in the app's
+Credible database, never in this repo. (Before hourly loads it was kept in a
+private repo, `housejester/wow-forever-market-data`, which now only archives
+Nov 23-30, 2026.)
 
 Blizzard's API does not say which ruleset an auction house belongs to (the ruleset
 in the path is ignored). `houses.csv` records it: labeled once on 2026-11-30 by
@@ -36,33 +39,38 @@ matching each house's lowest buyouts against TradeSkillMaster's per-ruleset file
 The data app shows medians and 10th percentiles, never the mean: a few joke
 listings at millions of gold make an item's mean meaningless.
 
-## Daily sync
+## Hourly sync
 
-`.github/workflows/daily-sync.yml` runs in this repo (public repos get free
-Actions minutes) and needs four secrets:
+Every hour, `.github/workflows/hourly-sync.yml` snapshots all 15 auction houses
+(about a minute) and loads it into the `forever` database:
 
-- `BNET_CLIENT_ID`, `BNET_CLIENT_SECRET`: a Battle.net API client
-- `DATA_DEPLOY_KEY`: a write deploy key for the private history repo
-- `CRED_TOKEN`: a group access token for the `wow-sync` group in the `jimmeh`
-  staging org, which has modeler on the `wow-forever` environment
+| Table | Kind | Written |
+|---|---|---|
+| `history.market_snapshots` | keyed by `snapshot_at, house_id, item_id`; merged, so appended | every hour, ~97k rows: 12 houses, 4 rulesets and all combined |
+| `latest_market` | replaced | every hour: the newest snapshot, for "now" views |
+| `history.items` | keyed by `item_id`; merged | new items as they appear |
+| `history.tsm_region`, `history.tsm_realm` | keyed by date (and ruleset, faction) and item; merged | once a day, 10:00 UTC |
+| `tsm_latest`, `houses`, `events` | replaced | once a day |
 
-It collects the day's snapshots, commits them to the history repo, rebuilds the
-tables and replaces them in the `forever` database. The package reads the
-database directly, so new data appears without publishing a new version.
+Each merge into a history table may rewrite at most as many rows as its file has,
+so a retried hour can overwrite itself and never an earlier one. The history
+lives only in the database; the package reads it directly, so new data shows
+without publishing a version.
+
+The workflow needs three secrets: `CRED_TOKEN` (a group access token for the
+`wow-sync` group in the `jimmeh` staging org, modeler on the `wow-forever`
+environment), and `BNET_CLIENT_ID` / `BNET_CLIENT_SECRET` (a Battle.net API client).
 
 ## Run it yourself
 
 ```
 pip install duckdb
-python scripts/collect.py  --history ../wow-forever-market-data/history
-python scripts/bnet.py     --history ../wow-forever-market-data/history   # BNET_CLIENT_ID / _SECRET, or ~/.config/wow-forever/bnet.env
-python scripts/backfill.py --history ../wow-forever-market-data/history   # once
-python scripts/build_tables.py --history ../wow-forever-market-data/history --out build --load forever
-cred publish
+cd scripts
+python sync.py --daily      # CRED_TOKEN, or a signed-in `cred`; BNET_CLIENT_ID / _SECRET, or ~/.config/wow-forever/bnet.env
 ```
 
-`--load` and `cred publish` act on whatever Credible cell and environment `cred`
-is pinned to in this directory (`cred init`); check `cred status` first.
+`sync.py` writes to `CRED_ORG` / `CRED_ENV` on `CRED_CELL` (default jimmeh /
+wow-forever on staging).
 
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This project is
 not affiliated with Blizzard, TradeSkillMaster or Forever AH. Code is MIT licensed.
