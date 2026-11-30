@@ -1,0 +1,4 @@
+# Local build output and caches, never published
+build/
+.backfill-cache/
+scripts/__pycache__/

@@ -1,0 +1,14 @@
+house_id,faction,ruleset,ruleset_id,labeled_by
+0,All,All rulesets,,combined: every listing in every house
+110,Alliance,PvP,1,TSM pvp-alliance lowest buyout matched on 33% of items (others <= 4%) on 2026-11-30
+113,Horde,PvP,1,TSM pvp-horde lowest buyout matched on 35% of items (others <= 4%) on 2026-11-30
+116,Blackwater,PvP,1,same group as 110 and 113 (TSM has no neutral auction house)
+111,Alliance,Normal,2,TSM normal-alliance lowest buyout matched on 32% of items (others <= 4%) on 2026-11-30
+114,Horde,Normal,2,TSM normal-horde lowest buyout matched on 51% of items (others <= 4%) on 2026-11-30
+117,Blackwater,Normal,2,same group as 111 and 114 (TSM has no neutral auction house)
+119,Alliance,Roleplay,3,TSM roleplay-alliance lowest buyout matched on 51% of items (others <= 4%) on 2026-11-30
+120,Horde,Roleplay,3,TSM roleplay-horde lowest buyout matched on 74% of items (others <= 4%) on 2026-11-30
+121,Blackwater,Roleplay,3,same group as 119 and 120 (TSM has no neutral auction house)
+123,Alliance,Roleplay PvP,15,TSM roleplay-pvp-alliance lowest buyout matched on 69% of items (others <= 4%) on 2026-11-30
+124,Horde,Roleplay PvP,15,TSM roleplay-pvp-horde lowest buyout matched on 49% of items (others <= 4%) on 2026-11-30
+125,Blackwater,Roleplay PvP,15,same group as 123 and 124 (TSM has no neutral auction house)

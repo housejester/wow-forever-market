@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forever Market</title>
+<style>
+  :root {
+    --bg: #f5f4f0; --card: #ffffff; --ink: #1b1a17; --muted: #64615a; --line: #e4e1d9;
+    --accent: #a86a12; --accent-soft: rgba(168,106,18,.12); --up: #1f7a4d; --down: #b4372f;
+    --chip: #eeebe3; --alliance: #2f6fd1; --horde: #b4372f; --blackwater: #6b6f76;
+    --q-poor: #8a8a8a; --q-common: #3d3d3d; --q-uncommon: #1e9e2e; --q-rare: #0b68c9; --q-epic: #8a3fd1; --q-legendary: #d36b00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121110; --card: #1b1a18; --ink: #ece9e2; --muted: #a39f95; --line: #2e2c28;
+      --accent: #e0a23c; --accent-soft: rgba(224,162,60,.14); --up: #4cc38a; --down: #f0776d;
+      --chip: #26241f; --alliance: #6aa2ff; --horde: #f0776d; --blackwater: #a7abb2;
+      --q-poor: #9d9d9d; --q-common: #e8e8e8; --q-uncommon: #3ed24f; --q-rare: #3a97f0; --q-epic: #b77cf0; --q-legendary: #ff9a2e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header, main, footer { max-width: 1180px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
+  header { padding-top: 20px; }
+  h1 { margin: 0; font-size: 22px; }
+  .sub { color: var(--muted); margin: 4px 0 14px; }
+  nav { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted);
+               padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  main { padding-top: 16px; padding-bottom: 32px; }
+  section[hidden] { display: none; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 14px; }
+  .controls label { color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+  select, input[type=search] { font: inherit; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--card); color: var(--ink); }
+  input[type=search] { width: min(420px, 100%); }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(12, 1fr); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .card h2 { font-size: 14px; margin: 0 0 2px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+  .span-12 { grid-column: span 12; } .span-8 { grid-column: span 8; } .span-6 { grid-column: span 6; } .span-4 { grid-column: span 4; } .span-3 { grid-column: span 3; }
+  @media (max-width: 860px) { .span-8, .span-6, .span-4, .span-3 { grid-column: span 12; } }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  .kpi .note { color: var(--muted); font-size: 12px; }
+  .chart { position: relative; height: 320px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .q-POOR { color: var(--q-poor); } .q-COMMON { color: var(--q-common); } .q-UNCOMMON { color: var(--q-uncommon); }
+  .q-RARE { color: var(--q-rare); } .q-EPIC { color: var(--q-epic); } .q-LEGENDARY { color: var(--q-legendary); }
+  a.item { text-decoration: none; font-weight: 600; cursor: pointer; }
+  a.item:hover { text-decoration: underline; }
+  .Alliance { color: var(--alliance); } .Horde { color: var(--horde); } .Blackwater { color: var(--blackwater); }
+  .results { margin-top: 6px; max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  .results:empty { display: none; }
+  .results div { padding: 6px 10px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
+  .results div:hover, .results div:focus { background: var(--accent-soft); outline: none; }
+  .results .meta { color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+  footer { color: var(--muted); font-size: 12px; padding-bottom: 32px; }
+  footer a { color: inherit; }
+  .err { background: #fdecea; color: #8a1c13; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Forever Market</h1>
+  <p class="sub" id="freshness">WoW: Forever auction house, US region · loading…</p>
+  <nav role="tablist">
+    <button role="tab" aria-selected="true" data-tab="market">Market</button>
+    <button role="tab" aria-selected="false" data-tab="item">Item lookup</button>
+    <button role="tab" aria-selected="false" data-tab="factions">Alliance vs Horde</button>
+  </nav>
+</header>
+
+<main>
+  <div id="errors"></div>
+
+  <section id="tab-market">
+    <div class="grid">
+      <div class="card kpi span-4"><div class="label">Items listed today</div><div class="value" id="k-items">–</div><div class="note">across all 12 live US auction houses</div></div>
+      <div class="card kpi span-4"><div class="label">Gold value listed</div><div class="value" id="k-listed">–</div><div class="note">quantity × median price, all houses</div></div>
+      <div class="card kpi span-4"><div class="label">Gold traded per day</div><div class="value" id="k-traded">–</div><div class="note">sold per day × average sale price (TradeSkillMaster)</div></div>
+
+      <div class="card span-8">
+        <h2>Gold listed by item class</h2>
+        <p class="hint">Daily value of everything listed in all houses, top 6 classes.</p>
+        <div class="chart"><canvas id="c-classes"></canvas></div>
+      </div>
+      <div class="card span-4">
+        <h2>Market by class today</h2>
+        <p class="hint">Listed value and daily traded value.</p>
+        <table id="t-classes"><thead><tr><th>Class</th><th class="num">Items</th><th class="num">Listed</th><th class="num">Traded / day</th></tr></thead><tbody></tbody></table>
+      </div>
+
+      <div class="card span-6">
+        <h2>Biggest risers, 7 days</h2>
+        <p class="hint">Median price now against a week ago, items with 20+ listed.</p>
+        <table id="t-risers"><thead><tr><th>Item</th><th class="num">Now</th><th class="num">7 days ago</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="card span-6">
+        <h2>Biggest fallers, 7 days</h2>
+        <p class="hint">Same measure, falling.</p>
+        <table id="t-fallers"><thead><tr><th>Item</th><th class="num">Now</th><th class="num">7 days ago</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
+      </div>
+
+      <div class="card span-12">
+        <h2>Most sold</h2>
+        <p class="hint">Sales per day across the region, from TradeSkillMaster users' sales records.</p>
+        <div class="scroll"><table id="t-sellers"><thead><tr><th>Item</th><th>Class</th><th class="num">Sold / day</th><th class="num">Avg sale price</th><th class="num">Market value</th><th class="num">Sale rate</th><th class="num">Traded / day</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-item" hidden>
+    <div class="controls" style="display:block">
+      <input type="search" id="i-search" placeholder="Search an item, e.g. Linen Cloth" autocomplete="off" aria-label="Search items">
+      <div class="results" id="i-results" role="listbox"></div>
+    </div>
+    <div id="i-detail"><p class="empty">Pick an item to see its price history, its price in every auction house, and its sales.</p></div>
+  </section>
+
+  <section id="tab-factions" hidden>
+    <div class="controls">
+      <label>Ruleset <select id="f-ruleset">
+        <option value="">All rulesets</option><option>Normal</option><option>PvP</option>
+        <option>Roleplay</option><option>Roleplay PvP</option></select></label>
+      <label>Item class <select id="f-class"><option value="">All classes</option></select></label>
+    </div>
+    <div class="grid">
+      <div class="card kpi span-4"><div class="label">Cheaper on Alliance</div><div class="value Alliance" id="k-ally">–</div><div class="note" id="k-ally-n"></div></div>
+      <div class="card kpi span-4"><div class="label">Cheaper on Horde</div><div class="value Horde" id="k-horde">–</div><div class="note" id="k-horde-n"></div></div>
+      <div class="card kpi span-4"><div class="label">Typical Horde premium</div><div class="value" id="k-prem">–</div><div class="note">median of Horde price ÷ Alliance price − 1</div></div>
+      <div class="card kpi span-4"><div class="label">PvP against Normal</div><div class="value" id="k-pvp">–</div><div class="note">median price difference</div></div>
+      <div class="card kpi span-4"><div class="label">Roleplay against Normal</div><div class="value" id="k-rp">–</div><div class="note">median price difference</div></div>
+      <div class="card kpi span-4"><div class="label">Roleplay PvP against Normal</div><div class="value" id="k-rppvp">–</div><div class="note">median price difference</div></div>
+      <div class="card span-6">
+        <h2>Cheaper on Alliance</h2>
+        <p class="hint">Largest gaps in median price today, items with 20+ listed on each side. The biggest are often one faction's vendor goods, such as food and drink.</p>
+        <table id="t-ally"><thead><tr><th>Item</th><th class="num">Alliance</th><th class="num">Horde</th><th class="num">Gap</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="card span-6">
+        <h2>Cheaper on Horde</h2>
+        <p class="hint">Same measure, the other way.</p>
+        <table id="t-horde"><thead><tr><th>Item</th><th class="num">Horde</th><th class="num">Alliance</th><th class="num">Gap</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Auction listings from Blizzard's Battle.net API, collected daily. Pricing data from
+  <a href="https://tradeskillmaster.com" target="_blank" rel="noopener">TradeSkillMaster</a>.
+  Price history before Nov 30, 2026 from <a href="https://forever-ah.com" target="_blank" rel="noopener">Forever AH</a>.
+  Item links go to <a href="https://www.wowhead.com/forever" target="_blank" rel="noopener">Wowhead</a>.
+  World of Warcraft is a trademark of Blizzard Entertainment, Inc. Not affiliated with Blizzard, TradeSkillMaster or Forever AH.
+</footer>
+
+<script src="/sdk/publisher.js"></script>
+<script src="./vendor/chart.umd.js"></script>
+<script type="module">
+  const MODEL = "wow.malloy";
+  const run = (source, q) => Publisher.query(MODEL, `run: ${source} -> ${q}`);
+
+  const esc = (s) => String(s ?? "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  // Gold amounts arrive in gold (copper / 10,000); show them as g/s/c like the game does.
+  function money(g) {
+    if (g == null || isNaN(g)) return "–";
+    const c = Math.round(g * 10000);
+    const gold = Math.floor(c / 10000), silver = Math.floor((c % 10000) / 100), copper = c % 100;
+    if (gold >= 1000) return `${gold.toLocaleString()}g`;
+    if (gold > 0) return `${gold}g ${silver}s`;
+    if (silver > 0) return `${silver}s ${copper}c`;
+    return `${copper}c`;
+  }
+  const bigGold = (g) => g == null ? "–" : g >= 1e6 ? `${(g / 1e6).toFixed(1)}M g` : g >= 1e3 ? `${(g / 1e3).toFixed(1)}k g` : `${Math.round(g)} g`;
+  const pct = (v, digits = 0) => v == null ? "–" : `${(v * 100).toFixed(digits)}%`;
+  const signedPct = (v) => v == null ? "–" : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${(v * 100).toFixed(0)}%</span>`;
+  const itemLink = (r) => `<a class="item q-${esc(r.quality ?? "COMMON")}" data-item="${Number(r.item_id)}">${esc(r.name)}</a>`;
+
+  function showError(where, e) {
+    console.error(where, e);
+    const div = document.createElement("div");
+    div.className = "err"; div.textContent = `${where}: ${e?.message ?? e}`;
+    document.getElementById("errors").appendChild(div);
+  }
+
+  // ---- tabs and item links ------------------------------------------------
+  const loaded = {};
+  function showTab(tab) {
+    for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    for (const s of document.querySelectorAll("main section")) s.hidden = s.id !== `tab-${tab}`;
+    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions }[tab])?.(); }
+  }
+  document.querySelector("nav").addEventListener("click", (ev) => { const t = ev.target?.dataset?.tab; if (t) showTab(t); });
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest?.("a.item");
+    if (!a) return;
+    ev.preventDefault();
+    openItem(Number(a.dataset.item));
+  });
+
+  // ---- market tab ---------------------------------------------------------
+  let classChart = null;
+  async function loadMarket() {
+    try {
+      const [catalogRows, classRows, sales, trend, risers, fallers, sellers] = await Promise.all([
+        run("market", "catalog"), run("market", "class_overview"), run("tsm", "class_sales"),
+        run("price_history", "class_trend"), run("price_history", "risers"), run("price_history", "fallers"),
+        run("tsm", "top_sellers + { limit: 25 }"),
+      ]);
+      catalog = catalogRows;
+      const traded = Object.fromEntries(sales.map(r => [r.item_class, r.gold_traded]));
+      document.getElementById("k-items").textContent = catalogRows.length.toLocaleString();
+      document.getElementById("k-listed").textContent = bigGold(classRows.reduce((a, r) => a + (r.gold_listed ?? 0), 0));
+      document.getElementById("k-traded").textContent = bigGold(sales.reduce((a, r) => a + (r.gold_traded ?? 0), 0));
+      document.querySelector("#t-classes tbody").innerHTML = classRows.map(r => `
+        <tr><td>${esc(r.item_class ?? "Unknown")}</td><td class="num">${r.item_count.toLocaleString()}</td>
+        <td class="num">${bigGold(r.gold_listed)}</td><td class="num">${bigGold(traded[r.item_class])}</td></tr>`).join("");
+      const moverRows = (rows) => rows.map(r => `
+        <tr><td>${itemLink(r)}</td><td class="num">${money(r.price_now)}</td><td class="num">${money(r.price_7d_ago)}</td>
+        <td class="num">${signedPct(r.change_7d)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Needs 7 days of history.</td></tr>`;
+      document.querySelector("#t-risers tbody").innerHTML = moverRows(risers.slice(0, 12));
+      document.querySelector("#t-fallers tbody").innerHTML = moverRows(fallers.slice(0, 12));
+      document.querySelector("#t-sellers tbody").innerHTML = sellers.map(r => `
+        <tr><td>${itemLink(r)}</td><td>${esc(r.item_class ?? "")}</td><td class="num">${Math.round(r.daily_sales).toLocaleString()}</td>
+        <td class="num">${money(r.sale_price)}</td><td class="num">${money(r.market_price)}</td><td class="num">${pct(r.avg_sale_rate)}</td>
+        <td class="num">${bigGold(r.gold_traded)}</td></tr>`).join("");
+      drawClassTrend(trend, classRows.slice(0, 6).map(r => r.item_class));
+    } catch (e) { showError("Market", e); }
+  }
+
+  function drawClassTrend(rows, classes) {
+    const days = [...new Set(rows.map(r => r.price_date))].sort();
+    const palette = [css("--accent"), css("--alliance"), css("--horde"), css("--q-uncommon"), css("--q-epic"), css("--blackwater")];
+    const datasets = classes.map((cls, i) => {
+      const byDay = Object.fromEntries(rows.filter(r => r.item_class === cls).map(r => [r.price_date, r.gold_listed]));
+      return { label: cls ?? "Unknown", data: days.map(d => byDay[d] ?? null), borderColor: palette[i], backgroundColor: palette[i], tension: .25, pointRadius: days.length < 10 ? 4 : 0, spanGaps: true };
+    });
+    classChart?.destroy();
+    classChart = new Chart(document.getElementById("c-classes"), {
+      type: "line", data: { labels: days.map(d => String(d).slice(5, 10)), datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+        plugins: { legend: { position: "bottom", labels: { color: css("--muted"), boxWidth: 10 } },
+                   tooltip: { callbacks: { label: c => `${c.dataset.label}: ${bigGold(c.parsed.y)}` } } },
+        scales: { y: { ticks: { color: css("--muted"), callback: v => bigGold(v) }, grid: { color: css("--line") } },
+                  x: { ticks: { color: css("--muted") }, grid: { display: false } } },
+      },
+    });
+  }
+
+  // ---- item tab -----------------------------------------------------------
+  let catalog = [];
+  let events = [];
+  let itemChart = null;
+  const search = document.getElementById("i-search");
+  const results = document.getElementById("i-results");
+  search.addEventListener("input", () => {
+    const q = search.value.trim().toLowerCase();
+    if (q.length < 2) { results.innerHTML = ""; return; }
+    const hits = catalog.filter(r => r.name?.toLowerCase().includes(q)).slice(0, 30);
+    results.innerHTML = hits.map(r => `<div tabindex="0" role="option" data-item="${Number(r.item_id)}">
+      <span class="q-${esc(r.quality)}">${esc(r.name)}</span><span class="meta">${esc(r.item_class ?? "")} · ${money(r.median_price)} · ${r.quantity_listed.toLocaleString()} listed</span></div>`).join("")
+      || `<div class="meta">No listed item matches.</div>`;
+  });
+  results.addEventListener("click", (ev) => { const d = ev.target.closest("[data-item]"); if (d) openItem(Number(d.dataset.item)); });
+  results.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { const d = ev.target.closest("[data-item]"); if (d) openItem(Number(d.dataset.item)); } });
+
+  async function openItem(id) {
+    if (!Number.isInteger(id)) return;
+    showTab("item");
+    results.innerHTML = ""; search.value = "";
+    history.replaceState(null, "", `#item=${id}`);
+    const detail = document.getElementById("i-detail");
+    detail.innerHTML = `<p class="empty">Loading…</p>`;
+    try {
+      const where = `+ { where: item_id = ${id} }`;
+      const [hist, rulesets, tsmRows, info] = await Promise.all([
+        run("price_history", `item_history ${where}`), run("market", `item_by_house ${where}`),
+        run("tsm", `item_tsm ${where}`),
+        run("items", `{ where: item_id = ${id}; select: item_id, name, quality, item_class, item_subclass, item_level, required_level, vendor_gold }`),
+      ]);
+      const it = info[0] ?? { item_id: id, name: `Item ${id}` };
+      const last = hist.at(-1), weekAgo = hist.length >= 8 ? hist.at(-8) : null;
+      const t = tsmRows.at(-1);
+      detail.innerHTML = `
+        <div class="grid">
+          <div class="card span-12">
+            <h2 style="font-size:18px" class="q-${esc(it.quality)}">${esc(it.name)}</h2>
+            <p class="hint">${esc([it.item_class, it.item_subclass].filter(Boolean).join(" · "))}${it.item_level ? ` · item level ${it.item_level}` : ""}${it.required_level ? ` · requires level ${it.required_level}` : ""}${it.vendor_gold ? ` · vendors for ${money(it.vendor_gold)}` : ""}
+              · <a href="https://www.wowhead.com/forever/item=${id}" target="_blank" rel="noopener">Wowhead</a></p>
+          </div>
+          <div class="card kpi span-3"><div class="label">Median price</div><div class="value">${money(last?.median_price)}</div><div class="note">${last ? `on ${String(last.price_date).slice(0, 10)}` : "not listed"}</div></div>
+          <div class="card kpi span-3"><div class="label">Change over 7 days</div><div class="value">${weekAgo && last ? signedPct(last.median_price / weekAgo.median_price - 1) : "–"}</div><div class="note">median price</div></div>
+          <div class="card kpi span-3"><div class="label">Average sale price</div><div class="value">${money(t?.sale_price)}</div><div class="note">TradeSkillMaster, region</div></div>
+          <div class="card kpi span-3"><div class="label">Sold per day</div><div class="value">${t?.daily_sales == null ? "–" : Math.round(t.daily_sales).toLocaleString()}</div><div class="note">sale rate ${pct(t?.avg_sale_rate)}</div></div>
+          <div class="card span-8">
+            <h2>Price history</h2>
+            <p class="hint">All US auction houses together, one point per day. Dashed lines mark events.</p>
+            <div class="chart"><canvas id="c-item"></canvas></div>
+          </div>
+          <div class="card span-4">
+            <h2>Every auction house today</h2>
+            <p class="hint">Median price and quantity listed, by ruleset and faction.</p>
+            <table><thead><tr><th>Ruleset</th><th>Faction</th><th class="num">Median</th><th class="num">Lowest</th><th class="num">Listed</th></tr></thead><tbody>
+              ${rulesets.map(h => `<tr><td>${esc(h.ruleset)}</td><td class="${esc(h.faction)}">${esc(h.faction)}</td>
+                <td class="num">${money(h.median_price)}</td><td class="num">${money(h.min_price)}</td><td class="num">${(h.quantity_listed ?? 0).toLocaleString()}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Not listed in any auction house today.</td></tr>`}
+            </tbody></table>
+          </div>
+        </div>`;
+      drawItem(hist);
+    } catch (e) { detail.innerHTML = ""; showError("Item", e); }
+  }
+
+  const eventLines = {
+    id: "eventLines",
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea, scales } = chart;
+      const labels = chart.data.labels;
+      for (const ev of events) {
+        const i = labels.indexOf(String(ev.event_date).slice(0, 10));
+        if (i < 0) continue;
+        const x = scales.x.getPixelForValue(i);
+        ctx.save(); ctx.strokeStyle = css("--muted"); ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(x, chartArea.top); ctx.lineTo(x, chartArea.bottom); ctx.stroke();
+        ctx.fillStyle = css("--muted"); ctx.font = "11px system-ui"; ctx.fillText(ev.title, x + 4, chartArea.top + 12);
+        ctx.restore();
+      }
+    },
+  };
+
+  function drawItem(hist) {
+    itemChart?.destroy();
+    const labels = hist.map(r => String(r.price_date).slice(0, 10));
+    itemChart = new Chart(document.getElementById("c-item"), {
+      data: {
+        labels,
+        datasets: [
+          { type: "line", label: "Median price", data: hist.map(r => r.median_price), borderColor: css("--accent"), backgroundColor: css("--accent"), yAxisID: "y", tension: .25, pointRadius: 2 },
+          { type: "line", label: "10th percentile", data: hist.map(r => r.p10_price), borderColor: css("--alliance"), backgroundColor: css("--alliance"), yAxisID: "y", tension: .25, pointRadius: 0, borderDash: [5, 3] },
+          { type: "bar", label: "Quantity listed", data: hist.map(r => r.quantity_listed), backgroundColor: css("--line"), yAxisID: "q" },
+        ],
+      },
+      plugins: [eventLines],
+      options: {
+        responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+        plugins: { legend: { position: "bottom", labels: { color: css("--muted"), boxWidth: 10 } },
+                   tooltip: { callbacks: { label: c => c.dataset.yAxisID === "q" ? `Listed: ${c.parsed.y.toLocaleString()}` : `${c.dataset.label}: ${money(c.parsed.y)}` } } },
+        scales: {
+          y: { position: "left", ticks: { color: css("--muted"), callback: v => money(v) }, grid: { color: css("--line") } },
+          q: { position: "right", ticks: { color: css("--muted") }, grid: { display: false } },
+          x: { ticks: { color: css("--muted"), callback: function (v) { return this.getLabelForValue(v).slice(5); } }, grid: { display: false } },
+        },
+      },
+    });
+  }
+
+  // ---- factions tab -------------------------------------------------------
+  const RULESETS = ["Normal", "PvP", "Roleplay", "Roleplay PvP"];
+  let factionRows = [];
+  const median = (xs) => { const v = xs.filter(x => x != null && isFinite(x)).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+
+  async function loadFactions() {
+    try {
+      const sel = document.getElementById("f-class");
+      sel.addEventListener("change", drawFactions);
+      document.getElementById("f-ruleset").addEventListener("change", refreshFactions);
+      const rules = await run("market", "ruleset_prices");
+      const vsNormal = (k) => median(rules.filter(r => r[k] > 0).map(r => r[k] / r.normal_price - 1));
+      document.getElementById("k-pvp").innerHTML = signedPct(vsNormal("pvp_price"));
+      document.getElementById("k-rp").innerHTML = signedPct(vsNormal("roleplay_price"));
+      document.getElementById("k-rppvp").innerHTML = signedPct(vsNormal("roleplay_pvp_price"));
+      await refreshFactions();
+      const classes = [...new Set(factionRows.map(r => r.item_class).filter(Boolean))].sort();
+      sel.innerHTML += classes.map(c => `<option>${esc(c)}</option>`).join("");
+    } catch (e) { showError("Alliance vs Horde", e); }
+  }
+
+  async function refreshFactions() {
+    // The ruleset value comes from the fixed option list above, never free text.
+    const ruleset = document.getElementById("f-ruleset").value;
+    const where = RULESETS.includes(ruleset) ? ` + { where: houses.ruleset = '${ruleset}' }` : "";
+    try { factionRows = await run("market", `faction_prices${where}`); drawFactions(); }
+    catch (e) { showError("Alliance vs Horde", e); }
+  }
+
+  function drawFactions() {
+    const cls = document.getElementById("f-class").value;
+    const rows = factionRows.filter(r => !cls || r.item_class === cls);
+    const ally = rows.filter(r => r.horde_premium > 0), horde = rows.filter(r => r.horde_premium < 0);
+    document.getElementById("k-ally").textContent = rows.length ? pct(ally.length / rows.length) : "–";
+    document.getElementById("k-ally-n").textContent = `${ally.length} of ${rows.length} items`;
+    document.getElementById("k-horde").textContent = rows.length ? pct(horde.length / rows.length) : "–";
+    document.getElementById("k-horde-n").textContent = `${horde.length} of ${rows.length} items`;
+    document.getElementById("k-prem").innerHTML = signedPct(median(rows.map(r => r.horde_premium)));
+    // Gap = the dearer side's price as a multiple of the cheaper side's.
+    const ratio = (r) => Math.max(r.horde_price, r.alliance_price) / Math.min(r.horde_price, r.alliance_price);
+    const times = (x) => x >= 100 ? `× ${Math.round(x).toLocaleString()}` : `× ${x.toFixed(x >= 10 ? 0 : 1)}`;
+    const gapRows = (list, a, b) => list.slice(0, 15).map(r => `<tr><td>${itemLink(r)}</td><td class="num">${money(r[a])}</td>
+      <td class="num">${money(r[b])}</td><td class="num">${times(ratio(r))}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">No items.</td></tr>`;
+    document.querySelector("#t-ally tbody").innerHTML = gapRows([...ally].sort((x, y) => y.horde_premium - x.horde_premium), "alliance_price", "horde_price");
+    document.querySelector("#t-horde tbody").innerHTML = gapRows([...horde].sort((x, y) => x.horde_premium - y.horde_premium), "horde_price", "alliance_price");
+  }
+
+  // ---- boot ---------------------------------------------------------------
+  (async () => {
+    try {
+      const [[cov], evs] = await Promise.all([run("price_history", "coverage"), run("events", "timeline")]);
+      events = evs;
+      if (cov) document.getElementById("freshness").textContent =
+        `WoW: Forever auction house, US region · ${cov.items_tracked.toLocaleString()} items tracked from ${String(cov.first_day).slice(0, 10)} to ${String(cov.latest_day).slice(0, 10)} · refreshed daily`;
+      await loadMarket();
+      const m = location.hash.match(/item=(\d+)/);
+      if (m) openItem(Number(m[1]));
+    } catch (e) { showError("Loading", e); }
+  })();
+</script>
+</body>
+</html>

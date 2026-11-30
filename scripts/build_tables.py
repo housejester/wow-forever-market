@@ -1,0 +1,109 @@
+"""Merge the history directory into the tables the model reads, and
+optionally load them into the Credible database.
+
+Writes <out>/*.parquet:
+
+  items            one row per item: name, quality, class, subclass, levels, vendor price
+                   (Blizzard's item API, falling back to TradeSkillMaster's name)
+  houses           houses.csv from the repo: each auction house's faction and ruleset
+  market_daily     Blizzard snapshot, one row per house per item per collected day,
+                   with house_id 0 for every house combined
+  tsm_daily        TradeSkillMaster region values per item per collected day
+  tsm_realm_daily  TradeSkillMaster values per ruleset and faction per item per day
+  price_history    every-house price per item per day: Forever AH's daily history for
+                   days before our own snapshots began, then our combined snapshot
+  events           events.csv from the repo: launches and raid openings
+
+Every daily table carries `days_ago` (0 = the newest day in that table), so views
+can say "latest" or "7 days ago" without a subquery.
+
+Run:  python scripts/build_tables.py --history <dir> --out build
+      python scripts/build_tables.py --history <dir> --out build --load forever
+--load runs `cred add table <database> <file> --replace` for each table, using
+whatever cell and environment the cred CLI is set to; check `cred status` first.
+"""
+
+import argparse
+import pathlib
+import subprocess
+
+import duckdb
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+TABLES = ("items", "houses", "market_daily", "tsm_daily", "tsm_realm_daily", "price_history", "events")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--history", required=True, type=pathlib.Path)
+    ap.add_argument("--region", default="us")
+    ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("build"))
+    ap.add_argument("--load", metavar="DATABASE")
+    ap.add_argument("--cred", default="cred", help="cred CLI command")
+    args = ap.parse_args()
+
+    h, out, region = args.history, args.out, args.region
+    out.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute(f"create view bnet as select * from read_parquet('{h}/bnet_market/*.parquet', union_by_name=true)")
+    con.execute(f"create view tsm as select * from read_parquet('{h}/tsm_region/*.parquet', union_by_name=true)")
+    con.execute(f"create view tsm_realm as select * from read_parquet('{h}/tsm_realm/*.parquet', union_by_name=true)")
+    con.execute(f"create view bitems as select * from '{h}/items/{region}.parquet'")
+    backfill = h / "ah_backfill" / f"{region}_daily.parquet"
+    if backfill.exists():
+        con.execute(f"create view bf as select * from '{backfill}'")
+    else:
+        con.execute("create view bf as select null::varchar as region, null::bigint as item_id, null::date as day, "
+                    "null::bigint as min_unit, null::bigint as p10_unit, null::bigint as median_unit, "
+                    "null::bigint as quantity, null::bigint as listings where false")
+
+    def write(name: str, sql: str) -> None:
+        dest = out / f"{name}.parquet"
+        con.execute(f"copy ({sql}) to '{dest}' (format parquet)")
+        n = con.execute(f"select count(*) from '{dest}'").fetchone()[0]
+        print(f"{name:16} {n:>9} rows")
+
+    write("items", """
+      select item_id, name, quality, item_class, item_subclass, item_level, required_level, vendor_sell_price
+      from bitems where name is not null
+      union all
+      select item_id, any_value(name), null, null, null, null, null, null
+      from tsm where item_id not in (select item_id from bitems where name is not null)
+      group by item_id
+    """)
+    write("houses", f"select * from read_csv('{REPO / 'houses.csv'}', header=true)")
+    write("market_daily", """
+      select snapshot_date, region, house_id, item_id, min_unit, p10_unit, median_unit, quantity, listings,
+             date_diff('day', snapshot_date, max(snapshot_date) over ()) as days_ago
+      from bnet
+    """)
+    write("tsm_daily", """
+      select * exclude (name), date_diff('day', snapshot_date, max(snapshot_date) over ()) as days_ago from tsm
+    """)
+    write("tsm_realm_daily", """
+      select *, date_diff('day', snapshot_date, max(snapshot_date) over ()) as days_ago from tsm_realm
+    """)
+    write("price_history", f"""
+      with ours as (
+        select item_id, snapshot_date as price_date, min_unit, p10_unit, median_unit, quantity, listings,
+               'Blizzard snapshot' as data_source
+        from bnet where house_id = 0
+      ),
+      theirs as (
+        select item_id, day as price_date, min_unit, p10_unit, median_unit, quantity, listings,
+               'Forever AH history' as data_source
+        from bf where day < (select coalesce(min(price_date), date '9999-01-01') from ours)
+      ),
+      allrows as (select * from ours union all select * from theirs)
+      select '{region}' as region, *, date_diff('day', price_date, max(price_date) over ()) as days_ago from allrows
+    """)
+    write("events", f"select cast(day as date) as event_date, kind, title, url from read_csv_auto('{REPO / 'events.csv'}', header=true)")
+
+    if args.load:
+        for name in TABLES:
+            subprocess.run([*args.cred.split(), "add", "table", args.load, str(out / f"{name}.parquet"),
+                            "--name", name, "--replace"], check=True)
+
+
+if __name__ == "__main__":
+    main()
