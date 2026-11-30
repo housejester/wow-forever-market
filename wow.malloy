@@ -72,8 +72,11 @@ source: price_history is forever.table('price_history') extend {
     order_by: price_date
   }
 
-  #(doc) Gold listed per day by item class
+  #(doc) Gold listed per day by item class. Only full snapshots: the backfilled days
+  #(doc) cover just the 200 most-sold items, so summing them against a full day would
+  #(doc) show a jump that is coverage, not the market.
   view: class_trend is {
+    where: data_source = 'Blizzard snapshot'
     group_by: price_date, items.item_class
     aggregate: gold_listed, quantity_listed
     order_by: price_date
