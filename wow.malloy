@@ -139,9 +139,17 @@ source: latest is forever.table('latest_market') extend {
   }
 }
 
+#(doc) One row per snapshot (hourly) per house or scope per item. Quantities are stock: what
+#(doc) was listed at that moment. A listing that stays up for ten hours is in ten snapshots,
+#(doc) so never sum a quantity across snapshots; the measures here average over them.
 source: snapshots is forever.table('history.market_snapshots') extend {
   join_one: items with item_id
   join_one: houses with house_id
+  rename:
+    #(doc) Units listed at this snapshot. Average it across snapshots, never sum it.
+    quantity_at_snapshot is quantity
+    #(doc) Listings at this snapshot. Average it across snapshots, never sum it.
+    listings_at_snapshot is listings
 
   dimension:
     scope is pick houses.ruleset when houses.faction = 'All' else null
@@ -149,19 +157,20 @@ source: snapshots is forever.table('history.market_snapshots') extend {
     median_gold is median_unit / 10000
     p10_gold is p10_unit / 10000
     min_gold is min_unit / 10000
-    listed_gold is quantity * median_unit / 10000
+    listed_gold is quantity_at_snapshot * median_unit / 10000
 
   measure:
     #(doc) Average over the snapshots in the group: a day's value is the mean of its hours
     median_price is median_gold.avg()
     p10_price is p10_gold.avg()
     min_price is min_gold.avg()
-    quantity_listed is quantity.avg()
+    #(doc) Units listed, averaged over the group's snapshots
+    quantity_listed is quantity_at_snapshot.avg()
     #(doc) Gold listed, averaged over the group's snapshot hours
     gold_listed is listed_gold.sum() / count(snapshot_at)
     price_now is median_gold.avg() { where: snapshot_at > now - 24 hours }
     price_7d_ago is median_gold.avg() { where: snapshot_at ? now - 8 days to now - 7 days }
-    quantity_now is quantity.avg() { where: snapshot_at > now - 24 hours }
+    quantity_now is quantity_at_snapshot.avg() { where: snapshot_at > now - 24 hours }
     #(doc) Change in median price, the last 24 hours against the same 24 hours a week before
     change_7d is price_now / nullif(price_7d_ago, 0) - 1
     #(doc) The same change in gold per item
