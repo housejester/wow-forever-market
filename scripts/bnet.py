@@ -3,7 +3,8 @@
 Writes, for the UTC date of the run (or --date):
 
   <history>/bnet_market/<date>.parquet  one row per auction house per item, plus
-      house_id 0 for every house combined: lowest, 10th-percentile and median unit
+      house_id 0 for every house combined and 1000 + ruleset id for each
+      ruleset's houses combined: lowest, 10th-percentile and median unit
       price (weighted by quantity, in copper), quantity and number of listings,
       from the full listing set (regular auctions plus commodities)
   <history>/items/<region>.parquet       item names, quality, class and levels,
@@ -91,8 +92,9 @@ def faction(name: str) -> str:
     return "Unknown"
 
 
-# Quantity-weighted percentiles of unit price, per house and for every house
-# combined (house_id 0): sort an item's listings by unit price and take the first
+# Quantity-weighted percentiles of unit price, per house, for every house combined
+# (house_id 0) and for each ruleset's houses combined (1000 + ruleset id, from
+# houses.csv): sort an item's listings by unit price and take the first
 # price at which the running quantity reaches 10% and 50% of the total.
 SUMMARY = """
   with w as (
@@ -101,7 +103,9 @@ SUMMARY = """
            sum(qty) over (partition by house_id, item_id) as total
     from (select house_id, item_id, unit, qty from listings
           union all
-          select 0, item_id, unit, qty from listings)
+          select 0, item_id, unit, qty from listings
+          union all
+          select m.scope_id, item_id, unit, qty from listings join scope_map m using (house_id))
   )
   select house_id, item_id,
          min(unit) as min_unit,
@@ -127,6 +131,18 @@ def collect_bnet(region: str, day: str, out: pathlib.Path) -> set[int]:
     con.execute("create table listings (house_id integer, item_id bigint, unit bigint, qty bigint)")
     con.execute("create table houses (house_id integer, house_name varchar, faction varchar, scanned_at timestamptz)")
     con.execute("insert into houses values (0, 'All Auction Houses', 'All', now())")
+    # Each ruleset's houses combined, keyed 1000 + ruleset id (houses.csv).
+    houses_csv = pathlib.Path(__file__).resolve().parent.parent / "houses.csv"
+    con.execute(f"""
+      create table scope_map as
+      select house_id, 1000 + ruleset_id as scope_id from read_csv('{houses_csv}', header=true)
+      where house_id between 1 and 999 and ruleset_id is not null
+    """)
+    con.execute(f"""
+      insert into houses
+      select house_id, 'All Auction Houses: ' || ruleset, 'All', now()
+      from read_csv('{houses_csv}', header=true) where house_id >= 1000
+    """)
     # Regular auctions carry a buyout for the whole stack (none for bid-only
     # auctions, which are left out); commodities carry a unit price.
     kinds = {"": "a.buyout / nullif(a.quantity, 0)", "/commodities": "a.unit_price"}

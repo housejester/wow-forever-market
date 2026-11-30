@@ -12,3 +12,7 @@ house_id,faction,ruleset,ruleset_id,labeled_by
 123,Alliance,Roleplay PvP,15,TSM roleplay-pvp-alliance lowest buyout matched on 69% of items (others <= 4%) on 2026-11-30
 124,Horde,Roleplay PvP,15,TSM roleplay-pvp-horde lowest buyout matched on 49% of items (others <= 4%) on 2026-11-30
 125,Blackwater,Roleplay PvP,15,same group as 123 and 124 (TSM has no neutral auction house)
+1001,All,PvP,1,combined: every listing in the PvP houses (110 113 116)
+1002,All,Normal,2,combined: every listing in the Normal houses (111 114 117)
+1003,All,Roleplay,3,combined: every listing in the Roleplay houses (119 120 121)
+1015,All,Roleplay PvP,15,combined: every listing in the Roleplay PvP houses (123 124 125)

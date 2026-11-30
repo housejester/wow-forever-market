@@ -77,6 +77,12 @@
 <header>
   <h1>Forever Market</h1>
   <p class="sub" id="freshness">WoW: Forever auction house, US region · loading…</p>
+  <div class="controls">
+    <label>Ruleset <select id="g-ruleset" aria-label="Ruleset for every tab">
+      <option>All rulesets</option><option>Normal</option><option>PvP</option>
+      <option>Roleplay</option><option>Roleplay PvP</option></select></label>
+    <span class="hint" style="margin:0">Applies to every tab. TradeSkillMaster's sales figures are region-wide.</span>
+  </div>
   <nav role="tablist">
     <button role="tab" aria-selected="true" data-tab="market">Market</button>
     <button role="tab" aria-selected="false" data-tab="item">Item lookup</button>
@@ -91,7 +97,7 @@
     <div class="grid">
       <div class="card kpi span-4"><div class="label">Items listed today</div><div class="value" id="k-items">–</div><div class="note">across all 12 live US auction houses</div></div>
       <div class="card kpi span-4"><div class="label">Gold value listed</div><div class="value" id="k-listed">–</div><div class="note">quantity × median price, all houses</div></div>
-      <div class="card kpi span-4"><div class="label">Gold traded per day</div><div class="value" id="k-traded">–</div><div class="note">sold per day × average sale price (TradeSkillMaster)</div></div>
+      <div class="card kpi span-4"><div class="label">Gold traded per day</div><div class="value" id="k-traded">–</div><div class="note">sold per day × average sale price, all rulesets (TradeSkillMaster)</div></div>
 
       <div class="card span-8">
         <h2>Gold listed by item class</h2>
@@ -101,7 +107,7 @@
       <div class="card span-4">
         <h2>Market by class today</h2>
         <p class="hint">Listed value and daily traded value.</p>
-        <table id="t-classes"><thead><tr><th>Class</th><th class="num">Items</th><th class="num">Listed</th><th class="num">Traded / day</th></tr></thead><tbody></tbody></table>
+        <table id="t-classes"><thead><tr><th>Class</th><th class="num">Items</th><th class="num">Listed</th><th class="num">Traded / day, all rulesets</th></tr></thead><tbody></tbody></table>
       </div>
 
       <div class="span-12 controls" style="margin-bottom:0">
@@ -124,7 +130,7 @@
 
       <div class="card span-12">
         <h2>Most sold</h2>
-        <p class="hint">Sales per day across the region, from TradeSkillMaster users' sales records.</p>
+        <p class="hint">Sales per day across every ruleset, from TradeSkillMaster users' sales records.</p>
         <div class="scroll"><table id="t-sellers"><thead><tr><th>Item</th><th>Class</th><th class="num">Sold / day</th><th class="num">Avg sale price</th><th class="num">Market value</th><th class="num">Sale rate</th><th class="num">Traded / day</th></tr></thead><tbody></tbody></table></div>
       </div>
     </div>
@@ -140,9 +146,6 @@
 
   <section id="tab-factions" hidden>
     <div class="controls">
-      <label>Ruleset <select id="f-ruleset">
-        <option value="">All rulesets</option><option>Normal</option><option>PvP</option>
-        <option>Roleplay</option><option>Roleplay PvP</option></select></label>
       <label>Item class <select id="f-class"><option value="">All classes</option></select></label>
     </div>
     <div class="grid">
@@ -220,6 +223,14 @@
   });
 
   // ---- market tab ---------------------------------------------------------
+  // ---- ruleset scope: every query below is filtered to it ------------------
+  // The value comes from the fixed option list in the header, never free text.
+  const RULESETS = ["Normal", "PvP", "Roleplay", "Roleplay PvP"];
+  let scope = "All rulesets";
+  const inScope = () => `scope = '${scope}'`;
+  const scoped = (view) => `${view} + { where: ${inScope()} }`;
+  let currentItem = null;
+
   // ---- risers and fallers: by percentage or by gold per item ------------
   const movers = { rank: "pct", pct: null, gold: null };
   const signedMoney = (v) => v == null ? "–" : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : "−"}${money(Math.abs(v))}</span>`;
@@ -229,7 +240,7 @@
     const change = (r) => movers.rank === "gold" ? signedMoney(r.change_7d_gold) : signedPct(r.change_7d);
     const rows = (list) => list.slice(0, 12).map(r => `
       <tr><td>${itemLink(r)}</td><td class="num">${money(r.price_now)}</td><td class="num">${money(r.price_7d_ago)}</td>
-      <td class="num">${change(r)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Needs 7 days of history.</td></tr>`;
+      <td class="num">${change(r)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">${scope === "All rulesets" ? "Needs 7 days of history." : "Per-ruleset history began Nov 30, 2026; movers appear from Dec 7."}</td></tr>`;
     document.querySelector("#t-risers tbody").innerHTML = rows(set.risers);
     document.querySelector("#t-fallers tbody").innerHTML = rows(set.fallers);
     document.getElementById("m-hint").textContent = movers.rank === "gold"
@@ -243,7 +254,7 @@
     for (const b of document.querySelectorAll("#m-rank button")) b.setAttribute("aria-pressed", String(b.dataset.v === v));
     if (v === "gold" && !movers.gold) {
       try {
-        const [risers, fallers] = await Promise.all([run("price_history", "risers_gold"), run("price_history", "fallers_gold")]);
+        const [risers, fallers] = await Promise.all([run("price_history", scoped("risers_gold")), run("price_history", scoped("fallers_gold"))]);
         movers.gold = { risers, fallers };
       } catch (e) { showError("Movers", e); return; }
     }
@@ -254,10 +265,15 @@
   async function loadMarket() {
     try {
       const [catalogRows, classRows, sales, trend, risers, fallers, sellers] = await Promise.all([
-        run("market", "catalog"), run("market", "class_overview"), run("tsm", "class_sales"),
-        run("price_history", "class_trend"), run("price_history", "risers"), run("price_history", "fallers"),
+        run("market_scope", scoped("catalog")), run("market_scope", scoped("class_overview")), run("tsm", "class_sales"),
+        run("price_history", scoped("class_trend")), run("price_history", scoped("risers")), run("price_history", scoped("fallers")),
         run("tsm", "top_sellers + { limit: 25 }"),
       ]);
+      movers.gold = null;
+      if (movers.rank === "gold") {
+        const [gr, gf] = await Promise.all([run("price_history", scoped("risers_gold")), run("price_history", scoped("fallers_gold"))]);
+        movers.gold = { risers: gr, fallers: gf };
+      }
       catalog = catalogRows;
       const traded = Object.fromEntries(sales.map(r => [r.item_class, r.gold_traded]));
       document.getElementById("k-items").textContent = catalogRows.length.toLocaleString();
@@ -317,13 +333,16 @@
     if (!Number.isInteger(id)) return;
     showTab("item");
     results.innerHTML = ""; search.value = "";
+    currentItem = id;
     history.replaceState(null, "", `#item=${id}`);
     const detail = document.getElementById("i-detail");
     detail.innerHTML = `<p class="empty">Loading…</p>`;
     try {
       const where = `+ { where: item_id = ${id} }`;
+      const houseWhere = RULESETS.includes(scope) ? ` and houses.ruleset = '${scope}'` : "";
       const [hist, rulesets, tsmRows, info] = await Promise.all([
-        run("price_history", `item_history ${where}`), run("market", `item_by_house ${where}`),
+        run("price_history", `item_history + { where: item_id = ${id} and ${inScope()} }`),
+        run("market", `item_by_house + { where: item_id = ${id}${houseWhere} }`),
         run("tsm", `item_tsm ${where}`),
         run("items", `{ where: item_id = ${id}; select: item_id, name, quality, item_class, item_subclass, item_level, required_level, vendor_gold }`),
       ]);
@@ -343,11 +362,11 @@
           <div class="card kpi span-3"><div class="label">Sold per day</div><div class="value">${t?.daily_sales == null ? "–" : Math.round(t.daily_sales).toLocaleString()}</div><div class="note">sale rate ${pct(t?.avg_sale_rate)}</div></div>
           <div class="card span-8">
             <h2>Price history</h2>
-            <p class="hint">All US auction houses together, one point per day. Dashed lines mark events.</p>
+            <p class="hint">${scope === "All rulesets" ? "All US auction houses together, from Nov 23" : `${esc(scope)} auction houses together, from Nov 30, when per-ruleset snapshots began`}; one point per day. Dashed lines mark events.</p>
             <div class="chart"><canvas id="c-item"></canvas></div>
           </div>
           <div class="card span-4">
-            <h2>Every auction house today</h2>
+            <h2>${scope === "All rulesets" ? "Every auction house today" : `${esc(scope)} auction houses today`}</h2>
             <p class="hint">Median price and quantity listed, by ruleset and faction.</p>
             <table><thead><tr><th>Ruleset</th><th>Faction</th><th class="num">Median</th><th class="num">Lowest</th><th class="num">Listed</th></tr></thead><tbody>
               ${rulesets.map(h => `<tr><td>${esc(h.ruleset)}</td><td class="${esc(h.faction)}">${esc(h.faction)}</td>
@@ -403,7 +422,6 @@
   }
 
   // ---- factions tab -------------------------------------------------------
-  const RULESETS = ["Normal", "PvP", "Roleplay", "Roleplay PvP"];
   let factionRows = [];
   const median = (xs) => { const v = xs.filter(x => x != null && isFinite(x)).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
 
@@ -411,7 +429,6 @@
     try {
       const sel = document.getElementById("f-class");
       sel.addEventListener("change", drawFactions);
-      document.getElementById("f-ruleset").addEventListener("change", refreshFactions);
       const rules = await run("market", "ruleset_prices");
       const vsNormal = (k) => median(rules.filter(r => r[k] > 0).map(r => r[k] / r.normal_price - 1));
       document.getElementById("k-pvp").innerHTML = signedPct(vsNormal("pvp_price"));
@@ -424,9 +441,7 @@
   }
 
   async function refreshFactions() {
-    // The ruleset value comes from the fixed option list above, never free text.
-    const ruleset = document.getElementById("f-ruleset").value;
-    const where = RULESETS.includes(ruleset) ? ` + { where: houses.ruleset = '${ruleset}' }` : "";
+    const where = RULESETS.includes(scope) ? ` + { where: houses.ruleset = '${scope}' }` : "";
     try { factionRows = await run("market", `faction_prices${where}`); drawFactions(); }
     catch (e) { showError("Alliance vs Horde", e); }
   }
@@ -449,11 +464,20 @@
     document.querySelector("#t-horde tbody").innerHTML = gapRows([...horde].sort((x, y) => x.horde_premium - y.horde_premium), "horde_price", "alliance_price");
   }
 
+  document.getElementById("g-ruleset").addEventListener("change", (ev) => {
+    if (![...RULESETS, "All rulesets"].includes(ev.target.value)) return;
+    scope = ev.target.value;
+    loadMarket();
+    if (loaded.factions) refreshFactions();
+    if (currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
+  });
+
   // ---- boot ---------------------------------------------------------------
   (async () => {
     try {
-      const [[cov], evs] = await Promise.all([run("price_history", "coverage"), run("events", "timeline")]);
+      const [covRows, evs] = await Promise.all([run("price_history", "coverage"), run("events", "timeline")]);
       events = evs;
+      const cov = covRows.find(r => r.scope === "All rulesets");
       if (cov) document.getElementById("freshness").textContent =
         `WoW: Forever auction house, US region · ${cov.items_tracked.toLocaleString()} items tracked from ${String(cov.first_day).slice(0, 10)} to ${String(cov.latest_day).slice(0, 10)} · refreshed daily`;
       await loadMarket();

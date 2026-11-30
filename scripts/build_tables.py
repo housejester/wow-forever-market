@@ -6,12 +6,13 @@ Writes <out>/*.parquet:
   items            one row per item: name, quality, class, subclass, levels, vendor price
                    (Blizzard's item API, falling back to TradeSkillMaster's name)
   houses           houses.csv from the repo: each auction house's faction and ruleset
-  market_daily     Blizzard snapshot, one row per house per item per collected day,
-                   with house_id 0 for every house combined
+  market_daily     Blizzard snapshot, one row per auction house per item per collected day
+  market_scope_daily  the same for each scope: every house combined ("All rulesets") and
+                   each ruleset's houses combined (Normal, PvP, Roleplay, Roleplay PvP)
   tsm_daily        TradeSkillMaster region values per item per collected day
   tsm_realm_daily  TradeSkillMaster values per ruleset and faction per item per day
-  price_history    every-house price per item per day: Forever AH's daily history for
-                   days before our own snapshots began, then our combined snapshot
+  price_history    price per scope per item per day: our snapshots, plus Forever AH's
+                   daily history (All rulesets only) for days before our snapshots began
   events           events.csv from the repo: launches and raid openings
 
 Every daily table carries `days_ago` (0 = the newest day in that table), so views
@@ -30,7 +31,8 @@ import subprocess
 import duckdb
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-TABLES = ("items", "houses", "market_daily", "tsm_daily", "tsm_realm_daily", "price_history", "events")
+TABLES = ("items", "houses", "market_daily", "market_scope_daily", "tsm_daily", "tsm_realm_daily",
+          "price_history", "events")
 
 
 def main() -> None:
@@ -72,10 +74,23 @@ def main() -> None:
       group by item_id
     """)
     write("houses", f"select * from read_csv('{REPO / 'houses.csv'}', header=true)")
+    # A scope is every house combined ("All rulesets", house_id 0) or one ruleset's
+    # houses combined (house_id 1000 + ruleset id); its name is houses.csv's ruleset.
+    con.execute(f"""
+      create view scopes as
+      select house_id, ruleset as scope from read_csv('{REPO / 'houses.csv'}', header=true)
+      where house_id = 0 or house_id >= 1000
+    """)
     write("market_daily", """
       select snapshot_date, region, house_id, item_id, min_unit, p10_unit, median_unit, quantity, listings,
              date_diff('day', snapshot_date, max(snapshot_date) over ()) as days_ago
-      from bnet
+      from bnet where house_id between 1 and 999
+    """)
+    write("market_scope_daily", """
+      select b.snapshot_date, b.region, s.scope, b.item_id, b.min_unit, b.p10_unit, b.median_unit,
+             b.quantity, b.listings,
+             date_diff('day', b.snapshot_date, max(b.snapshot_date) over ()) as days_ago
+      from bnet b join scopes s using (house_id)
     """)
     write("tsm_daily", """
       select * exclude (name), date_diff('day', snapshot_date, max(snapshot_date) over ()) as days_ago from tsm
@@ -85,17 +100,18 @@ def main() -> None:
     """)
     write("price_history", f"""
       with ours as (
-        select item_id, snapshot_date as price_date, min_unit, p10_unit, median_unit, quantity, listings,
-               'Blizzard snapshot' as data_source
-        from bnet where house_id = 0
+        select s.scope, b.item_id, b.snapshot_date as price_date, b.min_unit, b.p10_unit, b.median_unit,
+               b.quantity, b.listings, 'Blizzard snapshot' as data_source
+        from bnet b join scopes s using (house_id)
       ),
       theirs as (
-        select item_id, day as price_date, min_unit, p10_unit, median_unit, quantity, listings,
-               'Forever AH history' as data_source
+        select 'All rulesets' as scope, item_id, day as price_date, min_unit, p10_unit, median_unit,
+               quantity, listings, 'Forever AH history' as data_source
         from bf where day < (select coalesce(min(price_date), date '9999-01-01') from ours)
       ),
       allrows as (select * from ours union all select * from theirs)
-      select '{region}' as region, *, date_diff('day', price_date, max(price_date) over ()) as days_ago from allrows
+      select '{region}' as region, *, date_diff('day', price_date, max(price_date) over ()) as days_ago
+      from allrows
     """)
     write("events", f"select cast(day as date) as event_date, kind, title, url from read_csv_auto('{REPO / 'events.csv'}', header=true)")
 
