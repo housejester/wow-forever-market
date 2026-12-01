@@ -52,8 +52,9 @@ Every hour, `.github/workflows/hourly-sync.yml` snapshots all 15 auction houses
 | `history.tsm_region`, `history.tsm_realm` | keyed by date (and ruleset, faction) and item; merged | once a day, 10:00 UTC |
 | `tsm_latest`, `houses`, `events` | replaced | once a day |
 
-Each merge into a history table may rewrite at most as many rows as its file has,
-so a retried hour can overwrite itself and never an earlier one. The history
+Each merge brings one snapshot hour (or one day of TradeSkillMaster files), keyed
+by it, so a retried hour overwrites its own rows and nothing earlier. (The load
+API's `maxReplacedRows` would cap that too; Publisher 0.18.9 does not accept it yet.) The history
 lives only in the database; the package reads it directly, so new data shows
 without publishing a version.
 

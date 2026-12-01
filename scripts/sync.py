@@ -53,10 +53,16 @@ def rows(path) -> int:
 
 
 def append(cred: Credible, table: str, path) -> None:
-    """Merge a file into a keyed table, allowed to rewrite no more rows than the file has."""
+    """Merge a file into a keyed table.
+
+    Each file holds one snapshot hour (or day), so a merge adds it, or rewrites only
+    that hour's rows when a run is retried. The API's maxReplacedRows would also cap
+    the rows a merge may rewrite at the file's own count, but Publisher 0.18.9 refuses
+    the option ("Unknown key 'maxReplacedRows'"); set it here once Publisher takes it.
+    """
     cred.put_table(DATABASE, table, key=KEYS[table])
     n = rows(path)
-    done = cred.load(DATABASE, table, [path], mode="merge", max_replaced_rows=n)
+    done = cred.load(DATABASE, table, [path], mode="merge")
     print(f"{table}: merged {n} rows ({done.get('status')})")
 
 
