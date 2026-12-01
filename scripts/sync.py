@@ -67,7 +67,6 @@ def append(cred: Credible, table: str, path) -> None:
 
 
 def replace(cred: Credible, table: str, path) -> None:
-    cred.put_table(DATABASE, table)
     cred.load(DATABASE, table, [path], mode="replace")
     print(f"{table}: replaced with {rows(path)} rows")
 
