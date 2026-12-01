@@ -24,6 +24,12 @@ import urllib.request
 HOSTS = {"staging": "staging", "dev": "dev", "production": ""}
 
 
+class ApiError(RuntimeError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
 class Credible:
     def __init__(self, org=None, env=None, cell=None, cred="cred"):
         self.cell = cell or os.environ.get("CRED_CELL", "staging")
@@ -52,13 +58,16 @@ class Credible:
             raw = e.read().decode(errors="replace")
             if e.code in ok:
                 return e.code, json.loads(raw) if raw else None
-            raise RuntimeError(f"{method} {url} -> HTTP {e.code}: {raw[:500]}") from None
+            raise ApiError(e.code, f"{method} {url} -> HTTP {e.code}: {raw[:500]}") from None
 
     def _tables(self, database):
         return f"{self.admin}/organizations/{self.org}/environments/{self.env}/databases/{database}/tables"
 
     def put_table(self, database, table, key=None, cursor=None):
-        """Create a table, or confirm one with the same definition (200)."""
+        """Create a table, or confirm one with the same definition (200).
+
+        Needed for a keyed table. A keyless table needs none: load() makes it, or
+        PUTs it on a control plane that predates making it with the first load."""
         body = {}
         if key:
             body["key"] = list(key)
@@ -80,7 +89,16 @@ class Credible:
             body["maxReplacedRows"] = int(max_replaced_rows)
         if max_deleted_rows is not None:
             body["maxDeletedRows"] = int(max_deleted_rows)
-        _, load = self._call("POST", f"{self._tables(database)}/{table}/loads", body)
+        try:
+            _, load = self._call("POST", f"{self._tables(database)}/{table}/loads", body)
+        except ApiError as e:
+            # A control plane that makes a keyless table with its first load (#8201)
+            # answers this POST for a new table; an older one answers 404 until the
+            # table is PUT. Keyed tables are always PUT first (put_table with a key).
+            if e.status != 404:
+                raise
+            self.put_table(database, table)
+            _, load = self._call("POST", f"{self._tables(database)}/{table}/loads", body)
         load_url = f"{self._tables(database)}/{table}/loads/{load['id']}"
         uploads = {u["file"]: u for u in load.get("uploads", [])}
         try:

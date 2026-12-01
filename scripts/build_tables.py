@@ -121,7 +121,6 @@ def main() -> None:
         from credible import Credible
         cred = Credible(cred=args.cred)
         for name in TABLES:
-            cred.put_table(args.load, name)
             cred.load(args.load, name, [out / f"{name}.parquet"], mode="replace")
             print(f"{name}: replaced")
 
