@@ -20,13 +20,12 @@ can say "latest" or "7 days ago" without a subquery.
 
 Run:  python scripts/build_tables.py --history <dir> --out build
       python scripts/build_tables.py --history <dir> --out build --load forever
---load runs `cred add table <database> <file> --replace` for each table, using
-whatever cell and environment the cred CLI is set to; check `cred status` first.
+--load replaces each table in that database through credible.py, in CRED_ORG /
+CRED_ENV on CRED_CELL (default staging), authenticated by CRED_TOKEN or `cred token`.
 """
 
 import argparse
 import pathlib
-import subprocess
 
 import duckdb
 
@@ -116,9 +115,15 @@ def main() -> None:
     write("events", f"select cast(day as date) as event_date, kind, title, url from read_csv_auto('{REPO / 'events.csv'}', header=true)")
 
     if args.load:
+        # Through the control plane's table and load API (credible.py): the published
+        # cred CLI's `add table` creates a table from a file, which the API no longer
+        # does. Each table is keyless and replaced whole.
+        from credible import Credible
+        cred = Credible(cred=args.cred)
         for name in TABLES:
-            subprocess.run([*args.cred.split(), "add", "table", args.load, str(out / f"{name}.parquet"),
-                            "--name", name, "--replace"], check=True)
+            cred.put_table(args.load, name)
+            cred.load(args.load, name, [out / f"{name}.parquet"], mode="replace")
+            print(f"{name}: replaced")
 
 
 if __name__ == "__main__":

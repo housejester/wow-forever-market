@@ -59,16 +59,11 @@ jobs:
           git commit -q -m "Snapshot $(date -u +%F)"
           git push -q
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
       - name: Load tables into Credible
         env:
           CRED_TOKEN: ${{ secrets.CRED_TOKEN }}
-        run: |
-          npm install -g @credibledata/cred-cli@0.0.111
-          cred --cell staging set-access-token "$CRED_TOKEN" -o jimmeh
-          cred set cell staging
-          cred set environment wow-forever
-          python -u scripts/build_tables.py --history data/history --out build --load forever
+          CRED_CELL: staging
+          CRED_ORG: jimmeh
+          CRED_ENV: wow-forever
+        working-directory: scripts
+        run: python -u build_tables.py --history ../data/history --out ../build --load forever
