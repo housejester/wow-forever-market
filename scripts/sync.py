@@ -76,8 +76,10 @@ def known_items(cred: Credible):
     try:
         got = cred.query(PACKAGE, MODEL, "run: items -> { select: item_id, name, fetch_status; limit: 100000 }")
     except RuntimeError as e:
-        print(f"items: could not read the items table yet ({str(e)[:120]}); fetching all")
-        return set(), set()
+        # Never fall back to fetching every item (over an hour of item calls): skip
+        # the step this run; the next run tries again.
+        print(f"items: could not read the items table ({str(e)[:160]}); skipping item details this run")
+        return None
     named = {r["item_id"] for r in got if r.get("name")}
     missing = {r["item_id"] for r in got if not r.get("name")}
     return named, missing
@@ -103,11 +105,13 @@ def main() -> None:
     append(cred, "history.market_snapshots", snap)
 
     listed = {r[0] for r in duckdb.connect().execute(f"select distinct item_id from '{snap}'").fetchall()}
-    named, missing = known_items(cred)
-    todo = listed - named - (set() if daily else missing)
-    items = bnet.fetch_items(args.region, todo, out / f"items_{at:%Y%m%dT%H}.parquet")
-    if items:
-        append(cred, "history.items", items)
+    known = known_items(cred)
+    if known is not None:
+        named, missing = known
+        todo = listed - named - (set() if daily else missing)
+        items = bnet.fetch_items(args.region, todo, out / f"items_{at:%Y%m%dT%H}.parquet")
+        if items:
+            append(cred, "history.items", items)
 
     if daily:
         day = at.date().isoformat()
