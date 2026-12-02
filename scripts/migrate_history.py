@@ -36,11 +36,13 @@ def main() -> None:
     h, out = args.history, args.out
     out.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
+    # Day boundaries in UTC, as the hourly runs use, whatever the machine's zone.
+    con.execute("set TimeZone = 'UTC'")
 
     snaps = out / "market_snapshots_migrated.parquet"
     con.execute(f"""
       copy (
-        select date_trunc('hour', min(scanned_at) over ()) as snapshot_at, region,
+        select date_trunc('hour', min(scanned_at) over (partition by snapshot_date)) as snapshot_at, region,
                cast(house_id as integer) as house_id, cast(item_id as bigint) as item_id,
                cast(min_unit as bigint) as min_unit, cast(p10_unit as bigint) as p10_unit,
                cast(median_unit as bigint) as median_unit, cast(quantity as bigint) as quantity,
