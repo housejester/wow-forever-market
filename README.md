@@ -15,7 +15,7 @@ scripts/collect.py          the day's TradeSkillMaster files
 scripts/credible.py         a small client for Credible's table and load API
 scripts/backfill.py         one-time Forever AH backfill of daily history (Nov 23-29, 2026)
 scripts/migrate_history.py  one-time move of the pre-hourly history into the keyed tables
-.github/workflows/hourly-sync.yml   runs sync.py at 17 minutes past every hour
+.github/workflows/hourly-sync.yml   runs sync.py at 54 minutes past every hour
 ```
 
 ## Data

@@ -11,7 +11,7 @@ name: Hourly market sync
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "54 * * * *"
   workflow_dispatch:
     inputs:
       daily:
