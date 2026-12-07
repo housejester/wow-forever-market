@@ -96,11 +96,11 @@
   <nav role="tablist">
     <button role="tab" aria-selected="true" data-tab="market">Market</button>
     <button role="tab" aria-selected="false" data-tab="item">Item lookup</button>
-    <button role="tab" aria-selected="false" data-tab="factions">Alliance vs Horde</button>
     <button role="tab" aria-selected="false" data-tab="events">Events</button>
-    <button role="tab" aria-selected="false" data-tab="crafting">Crafting</button>
-    <button role="tab" aria-selected="false" data-tab="leveling">Leveling</button>
+    <button role="tab" aria-selected="false" data-tab="crafting">Professions: Earn</button>
+    <button role="tab" aria-selected="false" data-tab="leveling">Professions: Level</button>
     <button role="tab" aria-selected="false" data-tab="farming">Dungeons</button>
+    <button role="tab" aria-selected="false" data-tab="factions">Alliance vs Horde</button>
   </nav>
 </header>
 
@@ -245,7 +245,7 @@
     <div class="grid">
       <div class="card kpi span-4"><div class="label" id="k-lcost-label">Reagents to buy</div><div class="value" id="k-lcost">–</div><div class="note" id="k-lcost-n"></div></div>
       <div class="card kpi span-4"><div class="label">Crafts</div><div class="value" id="k-lcrafts">–</div><div class="note" id="k-lcrafts-n">expected; luck varies in yellow and green</div></div>
-      <div class="card kpi span-4"><div class="label">Vendor discounts</div><div class="value" id="k-ldisc">–</div><div class="note">set on the Crafting tab</div></div>
+      <div class="card kpi span-4"><div class="label">Vendor discounts</div><div class="value" id="k-ldisc">–</div><div class="note">set on the Professions: Earn tab</div></div>
       <div class="card span-12">
         <h2>Route at today's prices</h2>
         <p class="hint" id="l-hint">At each skill point, the craft with the lowest expected cost per point: its reagents at this house's prices now, divided by the chance of a point (certain below yellow, falling to zero at gray), plus a share of what learning it costs. Cheapest also counts a few copper per craft, so it never grinds a green recipe for a copper saved; Fewest crafts counts 5 gold per craft, so it keeps to orange and yellow. In those two, selling what you make is not part of the choice: it shows as what comes back. Sell as you go chooses on cost after selling: products go to the auction house up to this house's share of the region's sales (TradeSkillMaster's sales a day, over 12 houses) for the days you set, the rest to a vendor; a recipe that sells for more than it costs counts as free, never as a reason for more crafts. Each recipe counts from the skill its trainer or pattern requires. A recipe with a cooldown (Mooncloth, transmutes) is made once per cooldown, at the point where it saves the most, if it saves anything. Trainers, vendors and their fees are Classic Era's (CMaNGOS), moved to Forever's skill ranges.</p>

@@ -72,9 +72,9 @@ The workflow needs three secrets: `CRED_TOKEN` (a group access token for the
 `wow-sync` group in the `jimmeh` staging org, modeler on the `wow-forever`
 environment), and `BNET_CLIENT_ID` / `BNET_CLIENT_SECRET` (a Battle.net API client).
 
-## Crafting
+## Professions: Earn
 
-The Crafting tab prices every recipe in each auction house: reagents at the
+The Professions: Earn tab prices every recipe in each auction house: reagents at the
 house's 10th-percentile price now, or a vendor's price when that is lower, and
 the product at its 10th-percentile price less the auction house cut (5%, or 15%
 in Blackwater). Recipes come from Blizzard's profession and recipe API (2,494 at
@@ -91,9 +91,9 @@ client's ItemEffect, SpellEffect and SpellReagents tables. Each recipe's shoppin
 shows where making a reagent yourself beats buying it, and the profit if you do; the
 Find box searches every recipe by product or name, profitable or not.
 
-## Leveling
+## Professions: Level
 
-The Leveling tab plans a route up a profession in one auction house at today's
+The Professions: Level tab plans a route up a profession in one auction house at today's
 prices. At each skill point it takes the craft with the lowest expected cost per
 point: what one craft's reagents cost, divided by the chance of a point, plus a
 share of what learning the recipe costs (spread over the points it can cover). A
@@ -135,7 +135,7 @@ not in it, so their source shows as unknown.
 
 Each recipe then has one source: known with the profession, a trainer (with its
 fee), a vendor's pattern (with its price), another pattern (drops, quests; with its
-auction house price when one is listed) or unknown. The Crafting tab shows it beside
+auction house price when one is listed) or unknown. The Professions: Earn tab shows it beside
 each recipe, outside the profit. The Leveling planner uses trainer and vendor
 recipes by default, leaves out cooldown recipes, and counts what learning the
 route's recipes costs apart from the crafting cost.
