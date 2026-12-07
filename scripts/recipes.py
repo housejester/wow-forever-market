@@ -16,6 +16,9 @@ Forever build's own client tables on wago.tools (fetch_skill):
   skill_ups                 points one skill-up gives
   recipe_item_id            the pattern, plans, formula... that teaches it, if any
                             (ItemEffect's learn effect names the recipe's spell)
+  cooldown_hours            hours before it can be crafted again (SpellCooldowns), if any
+  cooldown_group            recipes that share the cooldown (SpellCategory, e.g. every
+                            transmute), else the recipe's own name
 
 and where it is learned, from recipe_sources.py (server data: CMaNGOS classic-db):
 
@@ -65,7 +68,8 @@ def fetch_skill(dest: pathlib.Path) -> pathlib.Path:
     recipe id), from the WoW Forever client tables wago.tools publishes."""
     raw = dest / "wago"
     raw.mkdir(parents=True, exist_ok=True)
-    for table in ("SkillLineAbility", "ItemXItemEffect", "ItemEffect", "Item", "ItemSparse"):
+    for table in ("SkillLineAbility", "ItemXItemEffect", "ItemEffect", "Item", "ItemSparse",
+                  "SpellCooldowns", "SpellCategories", "SpellCategory"):
         req = urllib.request.Request(WAGO.format(table=table), headers={"User-Agent": "wow-forever-market"})
         with urllib.request.urlopen(req, timeout=300) as r:
             (raw / f"{table}.csv").write_bytes(r.read())
@@ -89,9 +93,16 @@ def fetch_skill(dest: pathlib.Path) -> pathlib.Path:
                a.AcquireMethod = 1 as automatic,
                cast(t.req as integer) as recipe_item_skill,
                cast(t.item_id as bigint) as recipe_item_id,
-               cast(t.item_name as varchar) as recipe_item_name
+               cast(t.item_name as varchar) as recipe_item_name,
+               -- a cooldown of its own, or one its category shares (every transmute)
+               cast(nullif(greatest(coalesce(cd.RecoveryTime, 0), coalesce(cd.CategoryRecoveryTime, 0)), 0) / 3600000.0 as double) as cooldown_hours,
+               cast(case when coalesce(cd.CategoryRecoveryTime, 0) > 0 and cat.Name_lang is not null then cat.Name_lang end as varchar) as cooldown_category
         from read_csv('{raw / 'SkillLineAbility.csv'}', header=true) a
         left join taught t on t.spell = a.Spell
+        left join (select SpellID, max(RecoveryTime) RecoveryTime, max(CategoryRecoveryTime) CategoryRecoveryTime
+                   from read_csv('{raw / 'SpellCooldowns.csv'}', header=true) group by 1) cd on cd.SpellID = a.Spell
+        left join (select SpellID, max(Category) Category from read_csv('{raw / 'SpellCategories.csv'}', header=true) group by 1) sc on sc.SpellID = a.Spell
+        left join read_csv('{raw / 'SpellCategory.csv'}', header=true) cat on cat.ID = sc.Category
       ) to '{out}' (format parquet)
     """)
     return out
@@ -166,7 +177,8 @@ def add_learning(out: pathlib.Path) -> None:
     src = recipe_sources.sources(skill, out / "wago", out)
     merged = out / "recipes.merged.parquet"
     duckdb.connect().execute(f"""copy (
-        select r.*, s.* exclude (recipe_id, automatic, recipe_item_skill), g.* exclude (recipe_id),
+        select r.*, s.* exclude (recipe_id, automatic, recipe_item_skill, cooldown_category), g.* exclude (recipe_id),
+               case when s.cooldown_hours is not null then coalesce(s.cooldown_category, r.recipe_name) end as cooldown_group,
                case when s.automatic then 'automatic' when g.trainer_fee is not null then 'trainer'
                     when g.pattern_vendor_price is not null then 'vendor'
                     when s.recipe_item_id is not null then 'pattern' else 'unknown' end as learned_from,

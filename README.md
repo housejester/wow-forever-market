@@ -88,10 +88,23 @@ prices. At each skill point it takes the craft with the lowest expected cost per
 point: what one craft's reagents cost, divided by the chance of a point, plus a
 share of what learning the recipe costs (spread over the points it can cover). A
 craft is certain to give a point below its yellow skill; from yellow the chance
-falls in a straight line to zero at gray. Two routes: Cheapest adds a few copper
-per craft, so near ties go to fewer crafts; Fewest crafts adds 5 gold per craft,
-so it keeps to orange and yellow, like the guides' standard paths. Selling what
-you make does not steer the route; it shows as what comes back.
+falls in a straight line to zero at gray. Three routes:
+
+- **Cheapest** adds a few copper per craft, so near ties go to fewer crafts.
+- **Fewest crafts** adds 5 gold per craft, so it keeps to orange and yellow, like
+  the guides' standard paths.
+- **Sell as you go** chooses on cost after selling: each recipe's products go to
+  the auction house up to that house's share of the region's sales
+  (TradeSkillMaster's sales a day over 12 houses, for the days set), the rest to a
+  vendor. A recipe that sells for more than it costs counts as free, never as a
+  reason to make more of it, so the route leans to profitable recipes without
+  grinding green ones.
+
+In Cheapest and Fewest crafts, selling what you make only shows as what comes back.
+A recipe's learning cost is spread over the points the route uses it for (the plan
+is re-run a few times to find them). A recipe with a cooldown (the game's
+`SpellCooldowns`; every transmute shares one, via `SpellCategory`) is made once, at
+the point where one craft is sure of a skill point and saves the most.
 
 By default a route uses trainer recipes, patterns vendors sell, and other patterns
 only when one is listed on that house's auction house now. Checked on 2026-12-07

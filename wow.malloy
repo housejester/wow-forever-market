@@ -330,10 +330,12 @@ source: recipes is forever.table('recipes') extend {
     trainer_fee_gold is trainer_fee / 10000
     #(doc) What a vendor charges for the recipe's pattern, gold
     pattern_vendor_gold is pattern_vendor_price / 10000
-    #(doc) A recipe with a cooldown of a day or more (transmutes, Mooncloth, salt, cured hide):
-    #(doc) its profit is per cooldown, not per craft you can repeat
-    has_cooldown is recipe_name ~ r'^Transmute:' or recipe_name = 'Mooncloth'
-      or recipe_name = 'Refined Deeprock Salt' or recipe_name = 'Cured Rugged Hide'
+    #(doc) A recipe with a cooldown of an hour or more (game data: SpellCooldowns): its profit
+    #(doc) is per cooldown, not per craft you can repeat. Recipes in one cooldown_group (every
+    #(doc) transmute) share it: making one starts it for all.
+    has_cooldown is cooldown_hours >= 1
+    #(doc) How many times a day it can be made, at most
+    crafts_per_day is 24 / cooldown_hours
 }
 
 source: vendor_reagents is forever.table('vendor_reagents') extend {
@@ -411,12 +413,15 @@ source: craft is forever.table('craft_lines') extend {
       recipe_id, recipes.recipe_name, recipes.profession, recipes.skill_tier, recipes.has_cooldown
       recipes.learned_from, recipes.learn_skill, recipes.trainer_fee_gold, recipes.pattern_vendor_gold
       recipes.pattern_vendors, recipes.pattern_limited, recipes.recipe_item_id, recipes.recipe_item_name
+      recipes.cooldown_hours, recipes.cooldown_group
       product_item_id is recipes.product_item_id, product_name is recipes.product_name
       product_quality is product.quality
     aggregate:
       units_made, reagent_count, ah_cost, vendor_cost, craft_cost
       product_price, sale_value, profit, roi, product_listed, sold_per_day, sale_rate, vendor_value
       pattern_ah_price, pattern_listed
+      #(doc) For a cooldown recipe: its profit times the times a day it can be made
+      profit_per_day is profit * recipes.crafts_per_day.max()
     having: unpriced_reagents = 0 and product_price > 0
     order_by: profit desc
     limit: 50000
@@ -449,6 +454,7 @@ source: craft is forever.table('craft_lines') extend {
   view: leveling is {
     group_by:
       house_id, recipe_id, recipes.recipe_name, recipes.profession, recipes.has_cooldown
+      recipes.cooldown_hours, recipes.cooldown_group
       recipes.yellow_skill, recipes.green_skill, recipes.gray_skill, recipes.skill_ups
       recipes.learned_from, recipes.learn_skill, recipes.trainer_fee_gold, recipes.pattern_vendor_gold
       recipes.pattern_vendors, recipes.pattern_limited, recipes.recipe_item_id, recipes.recipe_item_name
@@ -456,7 +462,7 @@ source: craft is forever.table('craft_lines') extend {
       product_quality is product.quality
     aggregate:
       units_made, reagent_count, unpriced_reagents, ah_cost, vendor_cost, craft_cost
-      product_price, sale_value, vendor_value, product_listed, pattern_ah_price, pattern_listed
+      product_price, sale_value, vendor_value, product_listed, pattern_ah_price, pattern_listed, sold_per_day
     order_by: yellow_skill
     limit: 5000
   }
