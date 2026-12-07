@@ -270,7 +270,7 @@
     <div class="grid">
       <div class="card span-12">
         <h2>Where to farm</h2>
-        <p class="hint" id="f-hint">Value of one run, killing every spawn once (not per hour): the gold mobs drop, plus their loot at <span id="f-house">this house's</span> 10th-percentile price when it can be sold on the auction house for more than a vendor pays, else its vendor price. Steady: drops you would see at least once in ten runs. Long shots: rarer drops, worth their share on average but seldom in one run. Loot tables are Classic Era's (CMaNGOS); Forever's new dungeons are not in them yet, and Forever may have changed some drops. Bosses are approximate. Click a row for its best drops.</p>
+        <p class="hint" id="f-hint">Value of one run, killing every spawn once (not per hour): the gold mobs drop, plus their loot at <span id="f-house">this house's</span> 10th-percentile price when it can be sold on the auction house for more than a vendor pays, else its vendor price. Steady: drops you would see at least once in ten runs. Long shots: rarer drops, worth their share on average but seldom in one run. Loot tables are Classic Era's (CMaNGOS); Forever's new dungeons are not in them yet, and Forever may have changed some drops. Blackrock Spire counts Lower and Upper together, and Dire Maul all its wings. Bosses are approximate. Values assume every unit sells at today's price. Click a row for its best drops.</p>
         <div class="scroll"><table id="t-farm"><thead></thead><tbody></tbody></table></div>
       </div>
     </div>
@@ -1157,15 +1157,17 @@
       const rows = await priced(`{ where: map_id = ${Number(mapId)}${bosses ? " and is_boss" : ""}
           group_by: item_id, item_name, quality, binding, sold_at is pick 'Auction house' when tradeable and h.p10_unit > sell_price else 'Vendor'
           aggregate: per_run is per_run.sum(), unit is max(${unitValue}) / 10000, value is sum(per_run * (${unitValue})) / 10000
+            listed is max(h.quantity)
             from_bosses is count() { where: is_boss }
           order_by: value desc
           limit: 15 }`);
       if (farm.open !== mapId || !cell.isConnected) return;
-      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num">Each</th><th class="num">Value per run</th></tr></thead><tbody>
+      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num">Each</th><th class="num">Value per run</th><th class="num">Listed here</th></tr></thead><tbody>
         ${rows.map(r => `<tr><td>${itemLink({ item_id: r.item_id, name: r.item_name, quality: r.quality })}${r.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
           <td>${esc(r.sold_at)}</td><td class="num">${r.per_run >= 1 ? r.per_run.toFixed(1) : r.per_run >= 0.1 ? r.per_run.toFixed(2) : `1 in ${Math.round(1 / r.per_run)}`}</td>
-          <td class="num">${money(r.unit)}</td><td class="num">${money(r.value)}</td></tr>`).join("")}</tbody></table>
-        <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now; a rare item may sell slowly.</p>`;
+          <td class="num">${money(r.unit)}</td><td class="num">${money(r.value)}</td>
+          <td class="num ${r.sold_at === "Auction house" && r.listed != null && r.per_run > r.listed / 4 ? "down" : ""}">${r.listed == null ? "–" : Number(r.listed).toLocaleString()}</td></tr>`).join("")}</tbody></table>
+        <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now, valued as if every unit sells; red marks a drop that would be a large share of what is listed here, where selling a run's worth would push the price down or take a while.</p>`;
     } catch (e) { cell.innerHTML = ""; showError("Farming", e); }
   }
 
