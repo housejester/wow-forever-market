@@ -8,6 +8,24 @@ the data came from (the build in Blizzard's static namespace, e.g. 1.60.1_70399)
                            or other recipe that makes no item)
   recipe_reagents.parquet  one row per reagent of a recipe: item and quantity
 
+Each recipe also carries its skill thresholds and how it is learned, from the
+Forever build's own client tables on wago.tools (fetch_skill):
+
+  yellow_skill, gray_skill  SkillLineAbility's TrivialSkillLineRankLow and High: below
+                            yellow a craft always gives a point (orange), from gray never
+  skill_ups                 points one skill-up gives
+  recipe_item_id            the pattern, plans, formula... that teaches it, if any
+                            (ItemEffect's learn effect names the recipe's spell)
+
+and where it is learned, from recipe_sources.py (server data: CMaNGOS classic-db):
+
+  learned_from              'automatic' (learned with the profession), 'trainer', 'vendor'
+                            (a vendor sells its recipe item), 'pattern' (a recipe item
+                            found another way: drops, quests) or 'unknown' (none of these;
+                            most are recipes new in Forever)
+  learn_skill               the skill needed to learn it that way
+  trainer_fee, pattern_vendor_price, pattern_vendors, pattern_limited   what it costs
+
 current_build() reads the build from one small API call, so the daily sync can
 re-fetch only when Blizzard ships a patch.
 
@@ -20,10 +38,12 @@ import pathlib
 import re
 import time
 import urllib.error
+import urllib.request
 
 import duckdb
 
 import bnet
+import recipe_sources
 
 BUILD_RE = re.compile(r"namespace=static-([0-9][^&\"]*?)-forever-")
 
@@ -35,6 +55,46 @@ def current_build(bn: "bnet.BattleNet") -> str:
     if not m:
         raise RuntimeError("no build in the profession index's links")
     return m.group(1)
+
+
+WAGO = "https://wago.tools/db2/{table}/csv?product=wowf"
+
+
+def fetch_skill(dest: pathlib.Path) -> pathlib.Path:
+    """Skill thresholds and learn sources per recipe (SkillLineAbility.ID = Blizzard's
+    recipe id), from the WoW Forever client tables wago.tools publishes."""
+    raw = dest / "wago"
+    raw.mkdir(parents=True, exist_ok=True)
+    for table in ("SkillLineAbility", "ItemXItemEffect", "ItemEffect", "Item", "ItemSparse"):
+        req = urllib.request.Request(WAGO.format(table=table), headers={"User-Agent": "wow-forever-market"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            (raw / f"{table}.csv").write_bytes(r.read())
+    out = dest / "recipe_skill.parquet"
+    duckdb.connect().execute(f"""
+      copy (
+        with taught as (
+          -- a recipe item's learn effect (TriggerType 6) names the spell it teaches
+          select e.SpellID as spell, min(x.ItemID) as item_id, min(s.RequiredSkillRank) as req,
+                 min(s.Display_lang) as item_name
+          from read_csv('{raw / 'ItemXItemEffect.csv'}', header=true) x
+          join read_csv('{raw / 'ItemEffect.csv'}', header=true) e on e.ID = x.ItemEffectID and e.TriggerType = 6
+          join read_csv('{raw / 'Item.csv'}', header=true) i on i.ID = x.ItemID and i.ClassID = 9
+          join read_csv('{raw / 'ItemSparse.csv'}', header=true) s on s.ID = x.ItemID
+          group by 1
+        )
+        select cast(a.ID as bigint) as recipe_id,
+               cast(a.TrivialSkillLineRankLow as integer) as yellow_skill,
+               cast(a.TrivialSkillLineRankHigh as integer) as gray_skill,
+               cast(greatest(a.NumSkillUps, 1) as integer) as skill_ups,
+               a.AcquireMethod = 1 as automatic,
+               cast(t.req as integer) as recipe_item_skill,
+               cast(t.item_id as bigint) as recipe_item_id,
+               cast(t.item_name as varchar) as recipe_item_name
+        from read_csv('{raw / 'SkillLineAbility.csv'}', header=true) a
+        left join taught t on t.spell = a.Spell
+      ) to '{out}' (format parquet)
+    """)
+    return out
 
 
 def fetch_recipes(region: str, out: pathlib.Path) -> str:
@@ -95,8 +155,28 @@ def fetch_recipes(region: str, out: pathlib.Path) -> str:
         con.execute(f"copy (select {cols} from read_json_auto('{tmp}', maximum_object_size=1000000000)) "
                     f"to '{out / (name + '.parquet')}' (format parquet)")
         tmp.unlink()
+    add_learning(out)
     print(f"recipes: build {build}: {len(recipes)} recipes, {len(reagents)} reagent lines")
     return build
+
+
+def add_learning(out: pathlib.Path) -> None:
+    """Fold each recipe's thresholds and where it is learned into recipes.parquet."""
+    skill = fetch_skill(out)
+    src = recipe_sources.sources(skill, out / "wago", out)
+    merged = out / "recipes.merged.parquet"
+    duckdb.connect().execute(f"""copy (
+        select r.*, s.* exclude (recipe_id, automatic, recipe_item_skill), g.* exclude (recipe_id),
+               case when s.automatic then 'automatic' when g.trainer_fee is not null then 'trainer'
+                    when g.pattern_vendor_price is not null then 'vendor'
+                    when s.recipe_item_id is not null then 'pattern' else 'unknown' end as learned_from,
+               cast(case when s.automatic then 1 when g.trainer_fee is not null then g.trainer_skill
+                         when s.recipe_item_id is not null then s.recipe_item_skill end as integer) as learn_skill
+        from '{out / 'recipes.parquet'}' r
+        left join '{skill}' s using (recipe_id)
+        left join '{src}' g using (recipe_id)
+      ) to '{merged}' (format parquet)""")
+    merged.replace(out / "recipes.parquet")
 
 
 def main() -> None:

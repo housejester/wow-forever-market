@@ -293,6 +293,10 @@ source: tsm_realm is forever.table('history.tsm_realm') extend {
   }
 }
 
+// Where a recipe is learned (recipes.learned_from): 'automatic', 'trainer' (with its fee),
+// 'vendor' (a vendor sells its pattern), 'pattern' (a drop, quest or other source) or
+// 'unknown' (most are new in Forever). Trainers and vendors are Classic Era's, from the
+// CMaNGOS classic-db dump; learn_skill moves with the recipe's thresholds in Forever.
 // ---------------------------------------------------------------------------------------
 // Crafting: what each recipe costs to make and what its product sells for, per house.
 //
@@ -314,9 +318,18 @@ source: tsm_realm is forever.table('history.tsm_realm') extend {
 // the discounted profit can be a little low, never high.
 // ---------------------------------------------------------------------------------------
 
+#(doc) One row per recipe, with its skill thresholds (from the game client's SkillLineAbility):
+#(doc) below yellow_skill a craft always gives a skill point, from yellow to gray the chance
+#(doc) falls to zero, and from gray_skill it gives none.
 source: recipes is forever.table('recipes') extend {
   primary_key: recipe_id
   dimension:
+    #(doc) Where the chance of a skill point starts to fall below certain: (yellow + gray) / 2
+    green_skill is floor((yellow_skill + gray_skill) / 2)
+    #(doc) The trainer's fee, gold (Classic Era's trainers, CMaNGOS classic-db)
+    trainer_fee_gold is trainer_fee / 10000
+    #(doc) What a vendor charges for the recipe's pattern, gold
+    pattern_vendor_gold is pattern_vendor_price / 10000
     #(doc) A recipe with a cooldown of a day or more (transmutes, Mooncloth, salt, cured hide):
     #(doc) its profit is per cooldown, not per craft you can repeat
     has_cooldown is recipe_name ~ r'^Transmute:' or recipe_name = 'Mooncloth'
@@ -337,6 +350,7 @@ source: craft is forever.table('craft_lines') extend {
   join_one: product_market is latest on product_market.house_id = house_id and product_market.item_id = recipes.product_item_id
   join_one: product is items on product.item_id = recipes.product_item_id
   join_one: product_sales is tsm on product_sales.item_id = recipes.product_item_id
+  join_one: pattern_market is latest on pattern_market.house_id = house_id and pattern_market.item_id = recipes.recipe_item_id
 
   dimension:
     #(doc) "Normal · Alliance": the house's ruleset and faction
@@ -382,6 +396,10 @@ source: craft is forever.table('craft_lines') extend {
     sold_per_day is product_sales.sold_per_day.max()
     #(doc) Share of the product's listings that sell (TradeSkillMaster)
     sale_rate is product_sales.sale_rate.max()
+    #(doc) The recipe's pattern on this house's auction house now: 10th-percentile price, gold
+    pattern_ah_price is pattern_market.p10_unit.max() / 10000
+    #(doc) Copies of the recipe's pattern listed in this house now
+    pattern_listed is pattern_market.quantity.max()
 
   #(doc) Every recipe whose reagents and product all have a price in the house, with its
   #(doc) cost, sale value and profit for one craft. Refine with where: houses.ruleset = 'Normal'
@@ -391,11 +409,14 @@ source: craft is forever.table('craft_lines') extend {
     group_by:
       house_id, house_name, houses.ruleset, houses.faction
       recipe_id, recipes.recipe_name, recipes.profession, recipes.skill_tier, recipes.has_cooldown
+      recipes.learned_from, recipes.learn_skill, recipes.trainer_fee_gold, recipes.pattern_vendor_gold
+      recipes.pattern_vendors, recipes.pattern_limited, recipes.recipe_item_id, recipes.recipe_item_name
       product_item_id is recipes.product_item_id, product_name is recipes.product_name
       product_quality is product.quality
     aggregate:
       units_made, reagent_count, ah_cost, vendor_cost, craft_cost
       product_price, sale_value, profit, roi, product_listed, sold_per_day, sale_rate, vendor_value
+      pattern_ah_price, pattern_listed
     having: unpriced_reagents = 0 and product_price > 0
     order_by: profit desc
     limit: 50000
@@ -413,11 +434,30 @@ source: craft is forever.table('craft_lines') extend {
   #(doc) Refine with where: recipe_id = N and house_id = H
   view: shopping_list is {
     group_by:
-      reagent_item_id, reagent_name, quantity
+      recipe_id, reagent_item_id, reagent_name, quantity
       buy_at is pick 'Vendor' when buy_from_vendor pick 'Auction house' when ah_unit is not null else 'No price'
       ah_price is ah_unit / 10000
       vendor_price is vendor_unit / 10000
       listed is reagent_market.quantity
     order_by: quantity desc
+  }
+
+  #(doc) Every recipe of a profession in one house with its thresholds, how it is learned and
+  #(doc) what one craft costs, for planning the cheapest route up a profession. Includes recipes
+  #(doc) that make no item (enchants) and products with no auction house price. Refine with
+  #(doc) where: recipes.profession = 'Tailoring' and house_id = 111.
+  view: leveling is {
+    group_by:
+      house_id, recipe_id, recipes.recipe_name, recipes.profession, recipes.has_cooldown
+      recipes.yellow_skill, recipes.green_skill, recipes.gray_skill, recipes.skill_ups
+      recipes.learned_from, recipes.learn_skill, recipes.trainer_fee_gold, recipes.pattern_vendor_gold
+      recipes.pattern_vendors, recipes.pattern_limited, recipes.recipe_item_id, recipes.recipe_item_name
+      product_item_id is recipes.product_item_id, product_name is recipes.product_name
+      product_quality is product.quality
+    aggregate:
+      units_made, reagent_count, unpriced_reagents, ah_cost, vendor_cost, craft_cost
+      product_price, sale_value, vendor_value, product_listed, pattern_ah_price, pattern_listed
+    order_by: yellow_skill
+    limit: 5000
   }
 }

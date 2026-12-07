@@ -3,7 +3,8 @@
 A Credible data app for the World of Warcraft: Forever auction house, US region:
 price history for every listed item, the week's biggest risers and fallers, gold
 listed and traded by item class, Alliance vs Horde (and PvP vs Normal) prices, and
-what to craft now: every recipe's cost and profit in each auction house.
+what to craft now: every recipe's cost and profit in each auction house, and the
+cheapest route to level a profession at today's prices.
 
 ```
 wow.malloy                  the model: latest snapshot, hourly history, items, TSM values, events
@@ -16,6 +17,7 @@ scripts/bnet.py             the Blizzard snapshot and item details
 scripts/collect.py          the day's TradeSkillMaster files
 scripts/recipes.py          every profession's recipes and reagents, and the game build they are from
 scripts/vendor_prices.py    vendor_reagents.csv to item ids and vendor prices
+scripts/recipe_sources.py   who trains each recipe or sells its pattern, from CMaNGOS classic-db
 scripts/credible.py         a small client for Credible's table and load API
 scripts/backfill.py         one-time Forever AH backfill of daily history (Nov 23-29, 2026)
 scripts/migrate_history.py  one-time move of the pre-hourly history into the keyed tables
@@ -79,9 +81,38 @@ model can look a reagent's price up in the house it is crafted in.
 Vendor discounts (the Bartering legacy points and reputation) are set in the page
 and saved in the browser; they apply to the reagents bought from a vendor.
 
+## Leveling
+
+The Leveling tab plans the cheapest route up a profession in one auction house at
+today's prices. At each skill point it takes the craft with the lowest expected
+cost per point: what one craft's reagents cost, less what the product sells for
+(to a vendor by default), divided by the chance of a point. A craft is certain to
+give a point below its yellow skill; from yellow the chance falls in a straight
+line to zero at gray.
+
+The thresholds, and which pattern or plans item teaches a recipe, come from the
+Forever client's own tables, published by [wago.tools](https://wago.tools)
+(`SkillLineAbility`, and `ItemEffect`'s learn effects). Who trains a recipe or
+sells its pattern is server data the client does not hold: `scripts/recipe_sources.py`
+reads it from the [CMaNGOS classic-db](https://github.com/cmangos/classic-db) dump
+(GPL-3.0; Classic Era's world, at a pinned commit) when the recipes are refreshed,
+and only the facts (fee, required skill, vendor, price, limited stock) reach the
+database; none of the dump is kept in this repository. A trainer's required skill
+moves as far as Forever moved the recipe's yellow skill. Recipes new in Forever are
+not in it, so their source shows as unknown.
+
+Each recipe then has one source: known with the profession, a trainer (with its
+fee), a vendor's pattern (with its price), another pattern (drops, quests; with its
+auction house price when one is listed) or unknown. The Crafting tab shows it beside
+each recipe, outside the profit. The Leveling planner uses trainer and vendor
+recipes by default, leaves out cooldown recipes, and counts what learning the
+route's recipes costs apart from the crafting cost.
+
 The recipe catalog changes only with a patch, so the daily step reads the build
 from one call (it is in the links of `/data/wow/profession/index`) and re-fetches
-the catalog, a few thousand calls, only when it differs from the loaded build.
+the catalog, a few thousand calls, five wago.tools tables and the classic-db dump,
+only when it differs
+from the loaded build.
 
 ## Scheduler
 
