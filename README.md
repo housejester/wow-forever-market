@@ -162,9 +162,9 @@ Event starts are marked on the item charts.
   required items, and the reagents of the ones a recipe makes. Forever may have
   changed some; it refreshes with the recipes after a patch.
 
-## Farming
+## Dungeons
 
-The Farming tab ranks dungeons by what one run is worth (every spawn killed once, not
+The Dungeons tab ranks dungeons by what one run is worth (every spawn killed once, not
 per hour): the gold mobs drop, plus their loot at your house's 10th-percentile price
 when it can sell on the auction house for more than a vendor pays, else the vendor
 price. Steady value counts drops seen at least once in ten runs; long shots are the

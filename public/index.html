@@ -100,7 +100,7 @@
     <button role="tab" aria-selected="false" data-tab="events">Events</button>
     <button role="tab" aria-selected="false" data-tab="crafting">Crafting</button>
     <button role="tab" aria-selected="false" data-tab="leveling">Leveling</button>
-    <button role="tab" aria-selected="false" data-tab="farming">Farming</button>
+    <button role="tab" aria-selected="false" data-tab="farming">Dungeons</button>
   </nav>
 </header>
 
@@ -270,7 +270,7 @@
     </div>
     <div class="grid">
       <div class="card span-12">
-        <h2>Where to farm</h2>
+        <h2>Which dungeon pays best</h2>
         <p class="hint" id="f-hint">Value of one run, killing every spawn once (not per hour): the gold mobs drop, plus their loot at <span id="f-house">this house's</span> 10th-percentile price when it can be sold on the auction house for more than a vendor pays, else its vendor price. Steady: drops you would see at least once in ten runs. Long shots: rarer drops, worth their share on average but seldom in one run. Loot tables are Classic Era's (CMaNGOS); Forever's new dungeons are not in them yet, and Forever may have changed some drops. Blackrock Spire counts Lower and Upper together, and Dire Maul all its wings. Bosses are approximate. Values assume every unit sells at today's price. Click a row for its best drops.</p>
         <div class="scroll"><table id="t-farm"><thead></thead><tbody></tbody></table></div>
       </div>
@@ -1118,7 +1118,7 @@
       const id = Number(tr.dataset.map);
       farm.open = farm.open === id ? null : id; drawFarm();
     });
-    try { farm.overview = await run("dungeon_mobs", "overview"); } catch (e) { showError("Farming", e); }
+    try { farm.overview = await run("dungeon_mobs", "overview"); } catch (e) { showError("Dungeons", e); }
     await refreshFarming();
   }
 
@@ -1141,7 +1141,7 @@
       farm.gold = new Map(gold.map(r => [r.map_id, r.gold_per_run]));
       farm.values = new Map(vals.map(r => [r.map_id, r]));
       drawFarm();
-    } catch (e) { showError("Farming", e); }
+    } catch (e) { showError("Dungeons", e); }
   }
 
   function drawFarm() {
@@ -1187,7 +1187,7 @@
           <td class="num">${money(r.unit)}</td><td class="num">${money(r.value)}</td>
           <td class="num ${r.sold_at === "Auction house" && r.listed != null && r.per_run > r.listed / 4 ? "down" : ""}">${r.listed == null ? "–" : Number(r.listed).toLocaleString()}</td></tr>`).join("")}</tbody></table>
         <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now, valued as if every unit sells; red marks a drop that would be a large share of what is listed here, where selling a run's worth would push the price down or take a while.</p>`;
-    } catch (e) { cell.innerHTML = ""; showError("Farming", e); }
+    } catch (e) { cell.innerHTML = ""; showError("Dungeons", e); }
   }
 
   document.getElementById("g-ruleset").addEventListener("change", (ev) => {
