@@ -467,3 +467,74 @@ source: craft is forever.table('craft_lines') extend {
     limit: 5000
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// Sales estimates (scripts/sales.py): what disappeared from each house between two
+// snapshots while too much time was left for it to have expired. Sold or cancelled;
+// reposts (same item and quantity listed again under a new id) are counted apart.
+// They miss what is listed and bought between snapshots and what sells in its last
+// 30 minutes to 2 hours, so they count low; they include cancellations, so they count
+// high. Collected from 2026-12-07, and being checked against TradeSkillMaster's sales
+// before the data app uses them. Sales are flows: sum them across hours and houses.
+// ---------------------------------------------------------------------------------------
+
+#(doc) One row per auction house per item per snapshot: listings that disappeared since the
+#(doc) previous snapshot (sold or cancelled), stacks that shrank, and what was eligible.
+source: sales is forever.table('history.sales_estimates') extend {
+  join_one: items with item_id
+  join_one: houses with house_id
+  join_one: tsm on tsm.item_id = item_id
+
+  dimension:
+    sale_date is data_at.day
+    #(doc) Units gone or partly sold, reposts left out
+    units_out is gone_units - reposted_units + partial_units
+
+  measure:
+    #(doc) Units that left the auction house: gone listings and shrunk stacks, including reposts
+    units_gone is sum(gone_units + partial_units)
+    #(doc) Units that left, less those listed again under a new id: the likelier sales
+    units_sold is units_out.sum()
+    #(doc) Gold those units were listed for
+    gold_gone is sum(gone_copper + partial_copper) / 10000
+    #(doc) Snapshot hours the rows cover (a skipped hour makes the next gap two hours)
+    hours_covered is count(data_at.hour)
+    #(doc) units_sold per day over every hour the query covers (not just the hours this
+    #(doc) item had rows), so items seen only now and then are not inflated
+    sold_per_day_est is units_sold / nullif(all(hours_covered), 0) * 24
+    #(doc) Share of eligible listings that disappeared
+    gone_rate is gone_listings.sum() / nullif(eligible_listings.sum(), 0)
+    #(doc) Share of gone listings that were reposted
+    repost_rate is reposted_listings.sum() / nullif(gone_listings.sum(), 0)
+
+  #(doc) Hours and houses collected so far
+  view: coverage is {
+    aggregate:
+      first_hour is data_at.min()
+      latest_hour is data_at.max()
+      hours_covered
+      house_count is count(house_id)
+      units_gone, units_sold, gold_gone, gone_rate, repost_rate
+  }
+
+  #(doc) Our estimate of sales per day across all houses against TradeSkillMaster's
+  #(doc) region-wide sold per day (from TSM users' own sales), items TSM sees selling.
+  view: vs_tsm is {
+    group_by: item_id, items.name, items.item_class
+    aggregate:
+      sold_per_day_est
+      units_gone_per_day is units_gone / nullif(all(hours_covered), 0) * 24
+      tsm_sold_per_day is tsm.sold_per_day.max()
+      repost_rate
+    having: tsm_sold_per_day > 0
+    order_by: tsm_sold_per_day desc
+    limit: 50000
+  }
+
+  #(doc) One item's estimated sales per day per house; refine with where: item_id = N
+  view: item_sales is {
+    group_by: sale_date, houses.ruleset, houses.faction
+    aggregate: units_sold, units_gone, gold_gone
+    order_by: sale_date
+  }
+}
