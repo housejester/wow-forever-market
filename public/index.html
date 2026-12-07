@@ -736,7 +736,7 @@
       sel.innerHTML = `<option value="">All professions</option>` + profs.map(p => `<option>${esc(p)}</option>`).join("");
       if (profs.includes(keep)) sel.value = keep;
       drawCrafts();
-    } catch (e) { showError("Crafting", e); }
+    } catch (e) { showError("Professions: Earn", e); }
   }
 
   function drawCrafts() {
@@ -872,7 +872,7 @@
       if (level.key !== key) return;
       level.recipes = recipes; level.lines = lines;
       drawRoute();
-    } catch (e) { showError("Leveling", e); }
+    } catch (e) { showError("Professions: Level", e); }
   }
 
   // The chance a craft gives a point at skill s: certain below yellow, then falling to zero at gray.

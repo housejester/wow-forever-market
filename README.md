@@ -136,7 +136,7 @@ not in it, so their source shows as unknown.
 Each recipe then has one source: known with the profession, a trainer (with its
 fee), a vendor's pattern (with its price), another pattern (drops, quests; with its
 auction house price when one is listed) or unknown. The Professions: Earn tab shows it beside
-each recipe, outside the profit. The Leveling planner uses trainer and vendor
+each recipe, outside the profit. The Professions: Level planner uses trainer and vendor
 recipes by default, leaves out cooldown recipes, and counts what learning the
 route's recipes costs apart from the crafting cost.
 
