@@ -138,16 +138,22 @@ from the loaded build.
 
 ## Scheduler
 
-GitHub's own schedule for this repo fires only every 6 to 9 hours, so a Cloudflare
-Worker (`scheduler/`) starts the workflow at :54 every hour through GitHub's API,
-re-enabling it first in case GitHub disabled it for inactivity. The workflow's own
-cron stays as a backup; a run that lands in an hour that already ran rewrites that
-hour's rows, so nothing double-counts.
+Blizzard refreshes the auction data about once an hour, a few minutes past. A
+Cloudflare Worker (`scheduler/`) asks every minute whether one house's data changed
+since the refresh it last started a run for (a conditional request: a `304` with no
+body when it hasn't) and starts the workflow through GitHub's API as soon as it has,
+so a snapshot lands a few minutes after Blizzard publishes it rather than up to an
+hour later. If no run has started for 75 minutes it starts one anyway. It re-enables
+the workflow first, in case GitHub disabled it for inactivity. The workflow's own
+cron stays as a backup (GitHub fires it only every 6 to 9 hours here); a run on data
+that has not changed rewrites the same hour and adds no sales.
 
 ```
 cd scheduler
 npx wrangler deploy
-npx wrangler secret put GITHUB_TOKEN   # fine-grained token: this repo only, Actions read and write
+npx wrangler secret put GITHUB_TOKEN        # fine-grained token: this repo only, Actions read and write
+npx wrangler secret put BNET_CLIENT_ID      # the Battle.net client the sync uses
+npx wrangler secret put BNET_CLIENT_SECRET
 npx wrangler tail                      # watch it run
 ```
 

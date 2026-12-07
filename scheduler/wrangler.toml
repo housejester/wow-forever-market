@@ -1,16 +1,26 @@
-# Cloudflare Worker that starts the hourly market sync, because GitHub's own
-# schedule for this repo fires only every 6 to 9 hours. Deploy: npx wrangler deploy
-# Secret (set once, never in this file): npx wrangler secret put GITHUB_TOKEN
-#   a fine-grained token for housejester/wow-forever-market with Actions: read and write
+# Cloudflare Worker that starts the market sync as soon as Blizzard refreshes the
+# auction data (worker.js). GitHub's own schedule for this repo fires only every 6
+# to 9 hours. Deploy: npx wrangler deploy
+# Secrets (set once, never in this file), each with: npx wrangler secret put NAME
+#   GITHUB_TOKEN        fine-grained token for housejester/wow-forever-market, Actions: read and write
+#   BNET_CLIENT_ID      the Battle.net API client the sync uses
+#   BNET_CLIENT_SECRET
 name = "wow-forever-market-scheduler"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
 
 [triggers]
-crons = ["54 * * * *"]
+crons = ["* * * * *"]
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "dbc44b029c4f4e9e8cb3137387a7ac5d"
 
 [vars]
 REPO = "housejester/wow-forever-market"
 WORKFLOW = "hourly-sync.yml"
 REF = "main"
+REGION = "us"
+# Normal, Horde: every house refreshes within seconds of the others
+WATCH_HOUSE = "114"
