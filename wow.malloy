@@ -16,7 +16,9 @@
 //
 // Views over scopes group by `scope`, so an unfiltered query shows each scope side by
 // side and never adds them together; refine with where: scope = 'PvP'.
-// Prices are stored in copper; the *_gold dimensions divide by 10,000.
+// Prices are stored in copper; the *_gold dimensions divide by 10,000. "Median" prices in
+// the views are typical_unit: the median, unless joke listings at the price cap make it
+// more than 20 times the 10th percentile, then the 10th percentile.
 // Views that list every item set limit: 50000, above Publisher's default of 1,000 rows.
 
 source: items is forever.table('history.items') extend {
@@ -45,10 +47,15 @@ source: latest is forever.table('latest_market') extend {
     #(doc) "All rulesets" or a ruleset's name for the combined rows; null for a single house
     scope is pick houses.ruleset when houses.faction = 'All' else null
     is_house is houses.faction != 'All'
-    median_gold is median_unit / 10000
+    #(doc) The item's typical unit price, copper: the quantity-weighted median, or the 10th
+    #(doc) percentile when the median is more than 20 times it. A few joke listings at the
+    #(doc) auction house's 9,999,999g cap can hold most of an item's units, and then they are
+    #(doc) the median (Deep Fried Candybar in Normal on Dec 7, 2026).
+    typical_unit is pick p10_unit when median_unit > 20 * p10_unit else median_unit
+    median_gold is typical_unit / 10000
     p10_gold is p10_unit / 10000
     min_gold is min_unit / 10000
-    listed_gold is quantity * median_unit / 10000
+    listed_gold is quantity * typical_unit / 10000
 
   measure:
     median_price is median_gold.avg()
@@ -154,10 +161,15 @@ source: snapshots is forever.table('history.market_snapshots') extend {
   dimension:
     scope is pick houses.ruleset when houses.faction = 'All' else null
     price_date is snapshot_at.day
-    median_gold is median_unit / 10000
+    #(doc) The item's typical unit price, copper: the quantity-weighted median, or the 10th
+    #(doc) percentile when the median is more than 20 times it. A few joke listings at the
+    #(doc) auction house's 9,999,999g cap can hold most of an item's units, and then they are
+    #(doc) the median (Deep Fried Candybar in Normal on Dec 7, 2026).
+    typical_unit is pick p10_unit when median_unit > 20 * p10_unit else median_unit
+    median_gold is typical_unit / 10000
     p10_gold is p10_unit / 10000
     min_gold is min_unit / 10000
-    listed_gold is quantity_at_snapshot * median_unit / 10000
+    listed_gold is quantity_at_snapshot * typical_unit / 10000
 
   measure:
     #(doc) Average over the snapshots in the group: a day's value is the mean of its hours
