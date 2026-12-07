@@ -7,18 +7,24 @@ Every run
                                    the merge may rewrite at most as many rows as the
                                    snapshot has, so a retried hour can rewrite itself
                                    and nothing older
-  2. fetches details for items the history.items table does not name yet and merges
+  2. estimates what sold in each house since the previous run, from the listings
+     that disappeared (scripts/sales.py), and merges it in:
+     history.sales_estimates       keyed by data_at (Blizzard's refresh time for the
+                                   house), house_id, item_id
+     The previous run's listings come from --prev-listings (the workflow carries the
+     file between runs in the Actions cache); this run's replace them.
+  3. fetches details for items the history.items table does not name yet and merges
      them in (keyed by item_id)
 
 Once a day (the first run after 09:00 UTC that finds today's TSM files not loaded,
 or --daily), also
-  3. downloads TradeSkillMaster's region and per-ruleset files once (their terms: at
+  4. downloads TradeSkillMaster's region and per-ruleset files once (their terms: at
      most once per update) and loads them:
      tsm_latest                    replaced: today's region values and sale signals
      history.tsm_region            appended (keyed by snapshot_date, item_id)
      history.tsm_realm             appended (keyed by snapshot_date, ruleset, faction, item_id)
-  4. retries items Blizzard could not find, and reloads houses and events from the repo
-  5. re-fetches the recipe catalog when Blizzard's static data changed build (one call
+  5. retries items Blizzard could not find, and reloads houses and events from the repo
+  6. re-fetches the recipe catalog when Blizzard's static data changed build (one call
      to check; a few thousand only after a patch)
 
 Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
@@ -31,12 +37,14 @@ import argparse
 import datetime as dt
 import os
 import pathlib
+import shutil
 
 import duckdb
 
 import bnet
 import collect
 import recipes
+import sales
 import vendor_prices
 from credible import Credible
 
@@ -50,6 +58,7 @@ KEYS = {
     "history.items": ["item_id"],
     "history.tsm_region": ["snapshot_date", "item_id"],
     "history.tsm_realm": ["snapshot_date", "ruleset", "faction", "item_id"],
+    "history.sales_estimates": ["data_at", "house_id", "item_id"],
 }
 
 
@@ -150,6 +159,8 @@ def main() -> None:
     ap.add_argument("--region", default="us")
     ap.add_argument("--daily", action="store_true", help="also run the once-a-day steps now")
     ap.add_argument("--cred", default="cred", help="cred CLI command, for `cred token` when CRED_TOKEN is unset")
+    ap.add_argument("--prev-listings", type=pathlib.Path, default=None,
+                    help="the previous run's listings, for sales estimates (default: <out>/../listings/prev.parquet)")
     args = ap.parse_args()
     os.environ.setdefault("CRED_ORG", "jimmeh")
     os.environ.setdefault("CRED_ENV", "wow-forever")
@@ -159,9 +170,20 @@ def main() -> None:
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
 
-    snap = bnet.take_snapshot(args.region, out / f"market_{at:%Y%m%dT%H}.parquet", at)
+    listings = out / f"listings_{at:%Y%m%dT%H}.parquet"
+    snap = bnet.take_snapshot(args.region, out / f"market_{at:%Y%m%dT%H}.parquet", at, listings_dest=listings)
     replace(cred, "latest_market", snap)
     append(cred, "history.market_snapshots", snap)
+
+    prev = args.prev_listings or out.parent / "listings" / "prev.parquet"
+    try:
+        est = sales.estimate(prev, listings, out / f"sales_{at:%Y%m%dT%H}.parquet")
+        if est:
+            append(cred, "history.sales_estimates", est)
+    except Exception as e:   # an estimate never stops the market sync
+        print(f"sales: estimate failed ({str(e)[:300]}); skipped this run")
+    prev.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(listings, prev)
 
     listed = {r[0] for r in duckdb.connect().execute(f"select distinct item_id from '{snap}'").fetchall()}
     known = known_items(cred)

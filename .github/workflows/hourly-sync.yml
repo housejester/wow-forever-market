@@ -1,5 +1,5 @@
-# Snapshots every WoW: Forever auction house each hour and appends it to the
-# app's Credible database; once a day (the first run after 09:00 UTC) also loads
+# Snapshots every WoW: Forever auction house each hour and appends it, with an
+# estimate of what sold since the previous run, to the app's Credible database; once a day (the first run after 09:00 UTC) also loads
 # TradeSkillMaster's files. History lives in the database's keyed tables, which
 # loads only ever append to (scripts/sync.py).
 #
@@ -25,6 +25,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write   # delete superseded listings caches
 
 jobs:
   sync:
@@ -46,6 +47,31 @@ jobs:
 
       - run: pip install duckdb==2.0.1
 
+      # The previous run's listings (about 8 MB), for sales estimates: restore the
+      # newest, save this run's, then delete the older ones so the cache holds one.
+      - name: Restore the previous run's listings
+        uses: actions/cache/restore@v4
+        with:
+          path: build/listings/prev.parquet
+          key: listings-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: listings-
+
       - name: Snapshot and append
         working-directory: scripts
-        run: python -u sync.py --out ../build/sync ${{ inputs.daily && '--daily' || '' }}
+        run: python -u sync.py --out ../build/sync --prev-listings ../build/listings/prev.parquet ${{ inputs.daily && '--daily' || '' }}
+
+      - name: Save this run's listings
+        uses: actions/cache/save@v4
+        with:
+          path: build/listings/prev.parquet
+          key: listings-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Delete older listings caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: listings-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key listings- --limit 100 --json key --jq '.[].key' |
+            while read -r key; do
+              if [ "$key" != "$KEEP" ]; then gh cache delete -R "$GITHUB_REPOSITORY" "$key" || true; fi
+            done

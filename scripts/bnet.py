@@ -6,7 +6,9 @@ ruleset's houses combined (houses.csv): lowest, 10th-percentile and median unit
 price (weighted by quantity, in copper), quantity and number of listings, from
 the full listing set (regular auctions plus commodities). Every row carries
 snapshot_at, the run's start truncated to the hour (UTC), so a retried hour has
-the same key.
+the same key. With listings_dest it also writes every listing (house, auction id,
+item, unit price, quantity, time-left bracket) and data_at, the time Blizzard last
+refreshed that house's data (its Last-Modified header), for scripts/sales.py.
 
 fetch_items() writes item names, quality, class and levels from Blizzard's item
 API: Forever's namespace first, then Classic Era's for the original items
@@ -29,6 +31,7 @@ Run: python scripts/bnet.py --out build/snap
 import argparse
 import base64
 import datetime as dt
+import email.utils
 import json
 import os
 import pathlib
@@ -65,13 +68,18 @@ class BattleNet:
             self.token = json.load(r)["access_token"]
 
     def raw(self, path: str, namespace: str, retries: int = 4) -> bytes:
+        return self.raw_modified(path, namespace, retries)[0]
+
+    def raw_modified(self, path: str, namespace: str, retries: int = 4):
+        """The body and its Last-Modified time (UTC, None if absent)."""
         q = urllib.parse.urlencode({"namespace": namespace, "locale": "en_US"})
         url = f"https://{self.region}.api.blizzard.com{path}?{q}"
         for attempt in range(retries):
             try:
                 req = urllib.request.Request(url, headers={"Authorization": f"Bearer {self.token}", "User-Agent": UA})
                 with urllib.request.urlopen(req, timeout=180) as r:
-                    return r.read()
+                    lm = r.headers.get("Last-Modified")
+                    return r.read(), (email.utils.parsedate_to_datetime(lm).astimezone(dt.timezone.utc) if lm else None)
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     raise
@@ -112,15 +120,20 @@ SUMMARY = """
 """
 
 
-def take_snapshot(region: str, dest: pathlib.Path, snapshot_at: dt.datetime) -> pathlib.Path:
-    """Every house's listings, summarized per house and per scope, into dest."""
+LISTING_TIME_LEFT = "case a.time_left when 'SHORT' then 0 when 'MEDIUM' then 1 when 'LONG' then 2 when 'VERY_LONG' then 3 end"
+
+
+def take_snapshot(region: str, dest: pathlib.Path, snapshot_at: dt.datetime, listings_dest: pathlib.Path = None) -> pathlib.Path:
+    """Every house's listings, summarized per house and per scope, into dest; with
+    listings_dest, every listing too."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     bn = BattleNet(region)
     ns = f"dynamic-forever-{region}"
     rulesets = sorted(r["id"] for r in bn.get("/data/wow/ruleset/index", ns)["rulesets"])
     index = bn.get(f"/data/wow/ruleset/{rulesets[0]}/auctions/index", ns)["auctions"]
     con = duckdb.connect()
-    con.execute("create table listings (house_id integer, item_id bigint, unit bigint, qty bigint)")
+    con.execute("""create table raw (house_id integer, auction_id bigint, item_id bigint, unit bigint, qty bigint,
+                                      time_left tinyint, data_at timestamptz)""")
     con.execute(f"""
       create table scope_map as
       select house_id, 1000 + ruleset_id as scope_id from read_csv('{REPO / 'houses.csv'}', header=true)
@@ -131,24 +144,36 @@ def take_snapshot(region: str, dest: pathlib.Path, snapshot_at: dt.datetime) -> 
     kinds = {"": "a.buyout / nullif(a.quantity, 0)", "/commodities": "a.unit_price"}
     with tempfile.TemporaryDirectory() as tmp:
         for ah in index:
-            before = con.execute("select count(*) from listings").fetchone()[0]
+            before = con.execute("select count(*) from raw").fetchone()[0]
             for kind, unit in kinds.items():
                 f = pathlib.Path(tmp) / f"{ah['id']}{kind.replace('/', '-')}.json"
                 try:
-                    f.write_bytes(bn.raw(f"/data/wow/ruleset/{rulesets[0]}/auctions/{ah['id']}{kind}", ns))
+                    body, modified = bn.raw_modified(f"/data/wow/ruleset/{rulesets[0]}/auctions/{ah['id']}{kind}", ns)
+                    f.write_bytes(body)
                 except urllib.error.HTTPError as e:
                     print(f"house {ah['id']}{kind}: HTTP {e.code}, skipped")
                     continue
+                data_at = f"timestamptz '{modified.isoformat()}'" if modified else "null"
                 if json.loads(f.read_bytes()).get("auctions"):
                     con.execute(f"""
-                      insert into listings
-                      select {ah['id']}, a.item.id, {unit}, a.quantity
+                      insert into raw
+                      select {ah['id']}, a.id, a.item.id, {unit}, a.quantity, {LISTING_TIME_LEFT}, {data_at}
                       from (select unnest(auctions) as a from read_json('{f}', maximum_object_size=1000000000))
                       where {unit} is not null and a.quantity > 0
                     """)
                 f.unlink()
-            n = con.execute("select count(*) from listings").fetchone()[0] - before
+            n = con.execute("select count(*) from raw").fetchone()[0] - before
             print(f"snapshot: house {ah['id']} {ah['name']}: {n} listings")
+    con.execute("create view listings as select house_id, item_id, unit, qty from raw")
+    if listings_dest:
+        listings_dest.parent.mkdir(parents=True, exist_ok=True)
+        con.execute(f"""
+          copy (select timestamptz '{snapshot_at.isoformat()}' as snapshot_at, house_id, auction_id,
+                       any_value(item_id) item_id, any_value(unit) unit, any_value(qty) qty,
+                       any_value(time_left) time_left, any_value(data_at) data_at
+                from raw group by house_id, auction_id order by house_id, auction_id)
+          to '{listings_dest}' (format parquet, compression zstd)
+        """)
     con.execute(f"""
       copy (
         select timestamptz '{snapshot_at.isoformat()}' as snapshot_at, '{region}' as region, s.*,
