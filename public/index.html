@@ -89,8 +89,8 @@
   <p class="sub" id="freshness">WoW: Forever auction house, US region · loading…</p>
   <div class="controls">
     <label>Ruleset <select id="g-ruleset" aria-label="Ruleset for every tab">
-      <option>All rulesets</option><option>Normal</option><option>PvP</option>
-      <option>Roleplay</option><option>Roleplay PvP</option></select></label>
+      <option selected>Normal</option><option>PvP</option><option>Roleplay</option>
+      <option>Roleplay PvP</option><option>All rulesets</option></select></label>
     <span class="hint" style="margin:0">Applies to every tab. TradeSkillMaster's sales figures are region-wide.</span>
   </div>
   <nav role="tablist">
@@ -337,7 +337,10 @@
   // ---- ruleset scope: every query below is filtered to it ------------------
   // The value comes from the fixed option list in the header, never free text.
   const RULESETS = ["Normal", "PvP", "Roleplay", "Roleplay PvP"];
-  let scope = "All rulesets";
+  // Normal by default; the last ruleset picked is remembered in this browser.
+  let scope = (() => { try { return localStorage.getItem("ruleset") || "Normal"; } catch { return "Normal"; } })();
+  if (![...RULESETS, "All rulesets"].includes(scope)) scope = "Normal";
+  document.getElementById("g-ruleset").value = scope;
   const inScope = () => `scope = '${scope}'`;
   const scoped = (view) => `${view} + { where: ${inScope()} }`;
   let currentItem = null;
@@ -1193,6 +1196,7 @@
   document.getElementById("g-ruleset").addEventListener("change", (ev) => {
     if (![...RULESETS, "All rulesets"].includes(ev.target.value)) return;
     scope = ev.target.value;
+    try { localStorage.setItem("ruleset", scope); } catch { /* private window */ }
     loadMarket();
     if (loaded.events) drawEvents();
     if (loaded.factions) refreshFactions();
