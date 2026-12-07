@@ -75,6 +75,7 @@
   tr.craft { cursor: pointer; }
   tr.craft:hover td { background: var(--accent-soft); }
   tr.craft[aria-expanded="true"] td { border-bottom-color: transparent; }
+  #t-events tr[aria-expanded="true"] td { background: var(--accent-soft); }
   tr.shop > td { background: var(--bg); padding: 10px 12px 14px; white-space: normal; }
   tr.shop table { background: var(--card); border-radius: 8px; }
   .badge { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--line);
@@ -96,6 +97,7 @@
     <button role="tab" aria-selected="true" data-tab="market">Market</button>
     <button role="tab" aria-selected="false" data-tab="item">Item lookup</button>
     <button role="tab" aria-selected="false" data-tab="factions">Alliance vs Horde</button>
+    <button role="tab" aria-selected="false" data-tab="events">Events</button>
     <button role="tab" aria-selected="false" data-tab="crafting">Crafting</button>
     <button role="tab" aria-selected="false" data-tab="leveling">Leveling</button>
   </nav>
@@ -109,12 +111,6 @@
       <div class="card kpi span-4"><div class="label">Items listed today</div><div class="value" id="k-items">–</div><div class="note">across all 12 live US auction houses</div></div>
       <div class="card kpi span-4"><div class="label">Gold value listed</div><div class="value" id="k-listed">–</div><div class="note">quantity × median price, all houses</div></div>
       <div class="card kpi span-4"><div class="label">Gold traded per day</div><div class="value" id="k-traded">–</div><div class="note">sold per day × average sale price, all rulesets (TradeSkillMaster)</div></div>
-      <div class="card span-12">
-        <h2>World events</h2>
-        <p class="hint">On now and in the next 60 days, from the game client's own calendar (realm time). Pick one for what its quests ask for, and what crafting those takes: the items it is likely to move, at <span id="ev-scope">all rulesets'</span> prices now.</p>
-        <div class="scroll"><table id="t-events"><tbody></tbody></table></div>
-        <div id="ev-detail"></div>
-      </div>
 
       <div class="card span-8">
         <h2>Gold listed by item class</h2>
@@ -181,6 +177,20 @@
         <h2>Cheaper on Horde</h2>
         <p class="hint">Same measure, the other way.</p>
         <table id="t-horde"><thead><tr><th>Item</th><th class="num">Horde</th><th class="num">Alliance</th><th class="num">Gap</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-events" hidden>
+    <div class="grid">
+      <div class="card span-12">
+        <h2>On now and coming up</h2>
+        <p class="hint">World events in the next 60 days, from the game client's own calendar (realm time). Pick one for the items it is likely to move: what its quests ask for, and what crafting those takes, at <span id="ev-scope">all rulesets'</span> prices now. Event starts are also marked on the item charts.</p>
+        <div class="scroll"><table id="t-events"><tbody></tbody></table></div>
+      </div>
+      <div class="card span-12" id="ev-detail-card" hidden>
+        <h2 id="ev-detail-title">What it moves</h2>
+        <div id="ev-detail"></div>
       </div>
     </div>
   </section>
@@ -293,7 +303,7 @@
   function showTab(tab) {
     for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
     for (const s of document.querySelectorAll("main section")) s.hidden = s.id !== `tab-${tab}`;
-    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions, crafting: loadCrafting, leveling: loadLeveling }[tab])?.(); }
+    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions, events: loadEvents, crafting: loadCrafting, leveling: loadLeveling }[tab])?.(); }
   }
   document.querySelector("nav").addEventListener("click", (ev) => { const t = ev.target?.dataset?.tab; if (t) showTab(t); });
   document.addEventListener("click", (ev) => {
@@ -589,7 +599,9 @@
   async function drawEventDetail() {
     const box = document.getElementById("ev-detail");
     const ev = evState.list.find(e => e.holiday_id === evState.open);
+    document.getElementById("ev-detail-card").hidden = !ev;
     if (!ev) { box.innerHTML = ""; return; }
+    document.getElementById("ev-detail-title").textContent = `What ${ev.event_name} moves`;
     box.innerHTML = `<p class="hint">Loading what ${esc(ev.event_name)} moves…</p>`;
     try {
       const rows = await run("event_items", `demand + { where: holiday_id = ${Number(ev.holiday_id)} and market.scope = '${scope}' }`);
@@ -1032,7 +1044,7 @@
     if (![...RULESETS, "All rulesets"].includes(ev.target.value)) return;
     scope = ev.target.value;
     loadMarket();
-    drawEvents();
+    if (loaded.events) drawEvents();
     if (loaded.factions) refreshFactions();
     if (loaded.crafting) refreshCrafting();
     if (loaded.leveling) refreshLeveling();
@@ -1045,7 +1057,6 @@
       const [[fresh], covRows, evs, cal] = await Promise.all([run("latest", "freshness"), run("snapshots", "coverage"), run("events", "timeline"),
         run("calendar", "markers").catch(() => [])]);
       events = [...evs, ...cal];
-      loadEvents();
       const cov = covRows.find(r => r.scope === "All rulesets");
       if (fresh) {
         const when = new Date(fresh.snapshot_time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

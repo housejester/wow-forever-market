@@ -140,7 +140,7 @@ from the loaded build.
 
 ## World events
 
-The World events card on the Market tab lists what is on and what is coming in the
+The Events tab lists what is on and what is coming in the
 next 60 days, and for each event the items its quests ask for, and the reagents of
 the crafted ones, at the current scope's prices with their change over the week.
 Event starts are marked on the item charts.
