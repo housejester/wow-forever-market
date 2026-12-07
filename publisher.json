@@ -1,5 +1,5 @@
 {
   "name": "wow-forever-market",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "WoW: Forever auction house market: price history per item, category trends, biggest movers, and Alliance vs Horde vs Blackwater prices. Data from Forever AH (Blizzard's Battle.net API) and TradeSkillMaster, collected daily."
 }

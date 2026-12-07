@@ -755,7 +755,7 @@
     document.getElementById("k-crafts").textContent = rows.length.toLocaleString();
     document.getElementById("k-crafts-n").textContent = best ? `best: ${best.product_name}, ${money(best.profit)} a craft` : "with the filters above";
     document.querySelector("#t-crafts thead").innerHTML = `<tr><th>Makes</th><th>Profession</th><th>Learn</th>${allHouses ? "<th>Ruleset</th>" : ""}
-      <th class="num">Cost</th><th class="num">Sells for</th><th class="num">Profit</th><th class="num">Return</th><th class="num">Sold / day</th><th class="num">Listed</th></tr>`;
+      <th class="num">Cost a craft</th><th class="num">Sells for</th><th class="num">Profit a craft</th><th class="num">Return</th><th class="num">Sold / day</th><th class="num">Listed</th></tr>`;
     const cols = allHouses ? 10 : 9;
     const shown = rows.slice(0, 100);
     document.querySelector("#t-crafts tbody").innerHTML = shown.map(r => {
@@ -765,7 +765,7 @@
       return `<tr class="craft" data-key="${esc(k)}" aria-expanded="${open}">
         <td>${itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })}${made}${cd}</td>
         <td>${esc(r.profession)}</td><td title="${learnInfo(r).long.replace(/<[^>]+>/g, "")}">${learnInfo(r).short}</td>${allHouses ? `<td>${esc(r.ruleset)}</td>` : ""}
-        <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}</td>
+        <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}${r.units_made > 1 ? `<div class="hint" style="margin:0">${Number(r.units_made.toFixed(1))} × ${money(r.product_price)}</div>` : ""}</td>
         <td class="num ${r.profit >= 0 ? "up" : "down"}">${r.profit >= 0 ? "" : "−"}${money(Math.abs(r.profit))}${r.has_cooldown ? `<div class="hint" style="margin:0">per cooldown · ${money(r.profit * 24 / r.cooldown_hours)} a day</div>` : ""}</td><td class="num">${pct(r.ret)}</td>
         <td class="num">${r.sold_per_day == null ? "–" : r.sold_per_day.toFixed(r.sold_per_day < 10 ? 1 : 0)}</td>
         <td class="num">${(r.product_listed ?? 0).toLocaleString()}</td></tr>` +
@@ -815,7 +815,7 @@
           <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>` +
           (x.make ? `<tr><td colspan="6" class="hint" style="padding-left:24px">or make it: ${esc(x.make.recipe_name)} (${esc(x.make.profession)}${x.make.learned_from === "tool" ? `, with ${esc(x.make.recipe_item_name)}` : ""}) for ${money(x.make.each)} each${x.make.has_cooldown ? `, one per ${cooldownText(x.make.cooldown_hours)} cooldown` : ""}</td></tr>` : "")).join("")}
         <tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
-        <tr><td colspan="4">Sells for, after the cut</td><td class="num">${money(r.sale_value * n)}</td><td></td></tr>
+        <tr><td colspan="4">Sells for, after the cut${r.units_made > 1 ? ` (${Number((r.units_made * n).toFixed(1))} × ${money(r.product_price)})` : ""}</td><td class="num">${money(r.sale_value * n)}</td><td></td></tr>
         <tr><td colspan="4"><b>Profit</b></td><td class="num ${r.sale_value * n - total >= 0 ? "up" : "down"}"><b>${r.sale_value * n - total >= 0 ? "" : "−"}${money(Math.abs(r.sale_value * n - total))}</b></td><td></td></tr>
         ${madeTotal < total - 0.0001 ? `<tr><td colspan="4"><b>Profit making the reagents marked above yourself</b></td><td class="num up"><b>${money(r.sale_value * n - madeTotal)}</b></td><td></td></tr>` : ""}
         </tbody></table>
