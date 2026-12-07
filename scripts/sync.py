@@ -26,7 +26,8 @@ or --daily), also
   5. retries items Blizzard could not find, and reloads houses and events from the repo
   6. re-fetches the recipe catalog when Blizzard's static data changed build (one call
      to check; a few thousand only after a patch), with what each world event's
-     quests ask for (event_items)
+     quests ask for (event_items), and each dungeon's creatures and loot (dungeon_mobs,
+     dungeon_drops)
   7. rebuilds the world event calendar from the game client's (calendar)
 
 Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
@@ -45,6 +46,7 @@ import duckdb
 
 import bnet
 import collect
+import dungeons
 import events
 import recipes
 import sales
@@ -152,7 +154,8 @@ def refresh_recipes(cred: Credible, region: str, out: pathlib.Path, force: bool 
                     where house_id between 1 and 999) h
       ) to '{lines}' (format parquet)
     """)
-    for name in ("recipes", "recipe_reagents", "vendor_reagents", "craft_lines", "event_items"):
+    dungeons.dungeons(rdir, rdir / "wago")
+    for name in ("recipes", "recipe_reagents", "vendor_reagents", "craft_lines", "event_items", "dungeon_mobs", "dungeon_drops"):
         replace(cred, name, rdir / f"{name}.parquet")
 
 

@@ -595,3 +595,73 @@ source: event_items is forever.table('event_items') extend {
     order_by: role desc, quest
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// Dungeon farming (scripts/dungeons.py): every Classic dungeon and raid's creatures, gold
+// drops and loot, from Classic Era's loot tables in CMaNGOS classic-db, read as the server
+// rolls them (independent drops, one-of groups, nested reference tables; quest drops left
+// out). The dungeons new in Forever are not in it yet. A "run" kills every spawn once.
+// ---------------------------------------------------------------------------------------
+
+#(doc) One row per creature type in a dungeon or raid: how many spawn, its levels and rank,
+#(doc) and the gold it drops per kill (copper, the mean of its range). is_boss: the boss rank
+#(doc) (raids), or a single-spawn elite whose loot has a green or better item at 10% or more
+#(doc) (dungeon bosses carry the plain elite rank): approximate.
+source: dungeon_mobs is forever.table('dungeon_mobs') extend {
+  measure:
+    #(doc) Gold from killing every spawn once
+    gold_per_run is sum(spawns * gold_per_kill) / 10000
+    boss_count is count() { where: is_boss }
+    mob_count is spawns.sum()
+
+  #(doc) Each dungeon and raid: level range, group size, bosses, creatures and gold per run
+  view: overview is {
+    group_by: map_id, dungeon, instance_type, low_level, high_level, group_size
+    aggregate: boss_count, mob_count, gold_per_run
+    order_by: low_level
+  }
+}
+
+#(doc) One row per item a creature in a dungeon can drop: expected count per kill and per run
+#(doc) (every spawn killed once), with the item's binding and vendor price. Soulbound loot
+#(doc) (binding 'on pickup') is worth its vendor price; the rest can sell on the auction house.
+#(doc) Prices here are every house's combined 10th percentile (house 0); for one house, extend
+#(doc) the query with a join to latest on house_id.
+source: dungeon_drops is forever.table('dungeon_drops') extend {
+  join_one: px is latest on px.item_id = item_id and px.house_id = 0
+
+  dimension:
+    #(doc) A drop seen less than once in ten runs: worth its share on average, rarely in one run
+    is_long_shot is per_run < 0.1
+    #(doc) Can be sold on the auction house: not soulbound, not a quest item
+    tradeable is binding = 'none' or binding = 'on equip' or binding = 'on use'
+    #(doc) What one drop is worth, copper: its auction house 10th percentile when it can be
+    #(doc) sold there, is listed and beats the vendor, else its vendor price
+    unit_value is pick px.p10_unit when tradeable and px.p10_unit > sell_price else sell_price
+
+  measure:
+    expected_per_run is per_run.sum()
+    #(doc) Gold a run's drops are worth (auction house where they sell there, vendor otherwise)
+    loot_value is sum(per_run * unit_value) / 10000
+    #(doc) Of that, from the auction house
+    ah_value is sum(per_run * px.p10_unit) { where: tradeable and px.p10_unit > sell_price } / 10000
+    #(doc) Of loot_value, from drops seen at least once in ten runs: what a run usually brings
+    steady_value is loot_value { where: not is_long_shot }
+    #(doc) Of loot_value, from long shots: rare drops, the average of many runs
+    long_shot_value is loot_value { where: is_long_shot }
+
+  #(doc) Each dungeon's loot per run at every house's combined prices
+  view: run_value is {
+    group_by: map_id, dungeon
+    aggregate: loot_value, steady_value, long_shot_value, ah_value
+    order_by: loot_value desc
+  }
+
+  #(doc) One dungeon's most valuable drops per run; refine with where: map_id = 36
+  view: top_drops is {
+    group_by: item_id, item_name, quality, binding
+    aggregate: expected_per_run, loot_value
+    order_by: loot_value desc
+    limit: 25
+  }
+}

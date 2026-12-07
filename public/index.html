@@ -100,6 +100,7 @@
     <button role="tab" aria-selected="false" data-tab="events">Events</button>
     <button role="tab" aria-selected="false" data-tab="crafting">Crafting</button>
     <button role="tab" aria-selected="false" data-tab="leveling">Leveling</button>
+    <button role="tab" aria-selected="false" data-tab="farming">Farming</button>
   </nav>
 </header>
 
@@ -256,6 +257,24 @@
       </div>
     </div>
   </section>
+  <section id="tab-farming" hidden>
+    <div class="controls">
+      <label>Your level <input type="number" id="f-level" min="10" max="60" value="60"></label>
+      <label>Faction <span class="chips" id="f-faction">
+        <button aria-pressed="true" data-v="Alliance">Alliance</button><button aria-pressed="false" data-v="Horde">Horde</button><button aria-pressed="false" data-v="Blackwater">Blackwater</button></span></label>
+      <label>Run <span class="chips" id="f-mode"><button aria-pressed="true" data-v="solo">Solo</button><button aria-pressed="false" data-v="group">Group</button></span></label>
+      <label id="f-margin-label">Solo once you are <input type="number" id="f-margin" min="0" max="40" value="10"> levels above its mobs</label>
+      <label><input type="checkbox" id="f-bosses"> Bosses only</label>
+      <label><input type="checkbox" id="f-raids"> Include raids</label>
+    </div>
+    <div class="grid">
+      <div class="card span-12">
+        <h2>Where to farm</h2>
+        <p class="hint" id="f-hint">Value of one run, killing every spawn once (not per hour): the gold mobs drop, plus their loot at <span id="f-house">this house's</span> 10th-percentile price when it can be sold on the auction house for more than a vendor pays, else its vendor price. Steady: drops you would see at least once in ten runs. Long shots: rarer drops, worth their share on average but seldom in one run. Loot tables are Classic Era's (CMaNGOS); Forever's new dungeons are not in them yet, and Forever may have changed some drops. Bosses are approximate. Click a row for its best drops.</p>
+        <div class="scroll"><table id="t-farm"><thead></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer>
@@ -303,7 +322,7 @@
   function showTab(tab) {
     for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
     for (const s of document.querySelectorAll("main section")) s.hidden = s.id !== `tab-${tab}`;
-    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions, events: loadEvents, crafting: loadCrafting, leveling: loadLeveling }[tab])?.(); }
+    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions, events: loadEvents, crafting: loadCrafting, leveling: loadLeveling, farming: loadFarming }[tab])?.(); }
   }
   document.querySelector("nav").addEventListener("click", (ev) => { const t = ev.target?.dataset?.tab; if (t) showTab(t); });
   document.addEventListener("click", (ev) => {
@@ -1040,6 +1059,116 @@
         <tr><td colspan="4">Comes back from what you make (${esc(document.getElementById("l-sell").selectedOptions[0].text.toLowerCase())})</td><td class="num">${money(back)}</td><td></td></tr>` : "");
   }
 
+  // ---- farming tab --------------------------------------------------------
+  // dungeon_mobs -> overview gives each dungeon's levels, bosses and gold; dungeon_drops,
+  // joined to this house's prices at query time, gives its loot value per run.
+  const farm = { faction: store.get("ffaction", craft.faction), mode: store.get("fmode", "solo"), overview: [], gold: new Map(), values: new Map(), open: null, key: "" };
+  if (!FACTIONS.includes(farm.faction)) farm.faction = "Alliance";
+  // The house for this ruleset and faction; every house combined (0) when no ruleset is picked.
+  const HOUSES = { "Normal": { Alliance: 111, Horde: 114, Blackwater: 117 }, "PvP": { Alliance: 110, Horde: 113, Blackwater: 116 },
+                   "Roleplay": { Alliance: 119, Horde: 120, Blackwater: 121 }, "Roleplay PvP": { Alliance: 123, Horde: 124, Blackwater: 125 } };
+  const farmHouse = () => RULESETS.includes(scope) ? HOUSES[scope][farm.faction] : 0;
+  // Worth the auction house price when it can sell there for more than a vendor pays.
+  const unitValue = "pick h.p10_unit when tradeable and h.p10_unit > sell_price else sell_price";
+  const priced = (q) => Publisher.query(MODEL, `run: dungeon_drops extend { join_one: h is latest on h.item_id = item_id and h.house_id = ${farmHouse()} } -> ${q}`);
+
+  async function loadFarming() {
+    for (const [id, key, def] of [["f-level", "flevel", "60"], ["f-margin", "fmargin", "10"]]) {
+      const el = document.getElementById(id); el.value = store.get(key, def);
+      el.addEventListener("change", () => { store.set(key, el.value); drawFarm(); });
+    }
+    setChips("f-faction", farm.faction); setChips("f-mode", farm.mode);
+    document.getElementById("f-margin-label").hidden = farm.mode !== "solo";
+    document.getElementById("f-faction").addEventListener("click", (ev) => {
+      const v = ev.target?.dataset?.v;
+      if (!FACTIONS.includes(v) || v === farm.faction) return;
+      farm.faction = v; store.set("ffaction", v); setChips("f-faction", v); refreshFarming();
+    });
+    document.getElementById("f-mode").addEventListener("click", (ev) => {
+      const v = ev.target?.dataset?.v;
+      if (!["solo", "group"].includes(v) || v === farm.mode) return;
+      farm.mode = v; store.set("fmode", v); setChips("f-mode", v);
+      document.getElementById("f-margin-label").hidden = v !== "solo"; drawFarm();
+    });
+    document.getElementById("f-bosses").addEventListener("change", refreshFarming);
+    document.getElementById("f-raids").addEventListener("change", drawFarm);
+    document.querySelector("#t-farm tbody").addEventListener("click", (ev) => {
+      if (ev.target.closest("a.item")) return;
+      const tr = ev.target.closest("tr.craft");
+      if (!tr) return;
+      const id = Number(tr.dataset.map);
+      farm.open = farm.open === id ? null : id; drawFarm();
+    });
+    try { farm.overview = await run("dungeon_mobs", "overview"); } catch (e) { showError("Farming", e); }
+    await refreshFarming();
+  }
+
+  async function refreshFarming() {
+    const bosses = document.getElementById("f-bosses").checked;
+    const where = bosses ? "where: is_boss; " : "";
+    const key = `${farmHouse()}:${bosses}`;
+    farm.key = key;
+    document.getElementById("f-house").textContent = farmHouse() ? `${scope} · ${farm.faction}'s` : "every house's combined";
+    try {
+      const [gold, vals] = await Promise.all([
+        run("dungeon_mobs", `{ ${where}group_by: map_id; aggregate: gold_per_run }`),
+        priced(`{ ${where}group_by: map_id
+            aggregate:
+              steady is sum(per_run * (${unitValue})) { where: not is_long_shot } / 10000
+              long_shots is sum(per_run * (${unitValue})) { where: is_long_shot } / 10000
+              on_ah is sum(per_run * h.p10_unit) { where: tradeable and h.p10_unit > sell_price } / 10000 }`),
+      ]);
+      if (farm.key !== key) return;
+      farm.gold = new Map(gold.map(r => [r.map_id, r.gold_per_run]));
+      farm.values = new Map(vals.map(r => [r.map_id, r]));
+      drawFarm();
+    } catch (e) { showError("Farming", e); }
+  }
+
+  function drawFarm() {
+    const level = Math.max(1, Math.min(60, Math.floor(Number(document.getElementById("f-level").value) || 60)));
+    const margin = Math.max(0, Math.floor(Number(document.getElementById("f-margin").value) || 0));
+    const raids = document.getElementById("f-raids").checked, solo = farm.mode === "solo";
+    const rows = farm.overview.filter(d => (raids || d.instance_type === "dungeon") &&
+        (solo ? level >= d.high_level + margin : level >= d.low_level))
+      .map(d => {
+        const v = farm.values.get(d.map_id) ?? {}, gold = farm.gold.get(d.map_id) ?? 0;
+        const total = gold + (v.steady ?? 0) + (v.long_shots ?? 0), share = solo ? 1 : d.group_size;
+        return { ...d, gold, steady: v.steady ?? 0, long: v.long_shots ?? 0, onAh: v.on_ah ?? 0, total, each: total / share, steadyEach: (gold + (v.steady ?? 0)) / share };
+      }).sort((a, b) => b.steadyEach - a.steadyEach);
+    document.querySelector("#t-farm thead").innerHTML = `<tr><th>Dungeon</th><th>Levels</th><th class="num">Bosses</th><th class="num">Mobs</th>
+      <th class="num">Gold</th><th class="num">Steady loot</th><th class="num">Long shots</th><th class="num">Per run</th>${solo ? "" : '<th class="num">Each, steady</th>'}</tr>`;
+    const cols = solo ? 8 : 9;
+    document.querySelector("#t-farm tbody").innerHTML = rows.map(d => `
+      <tr class="craft" data-map="${Number(d.map_id)}" aria-expanded="${farm.open === d.map_id}">
+        <td><b>${esc(d.dungeon)}</b>${d.instance_type === "raid" ? ` <span class="badge">${d.group_size}-player raid</span>` : ""}</td>
+        <td>${d.low_level}–${d.high_level}</td><td class="num">${d.boss_count}</td><td class="num">${d.mob_count.toLocaleString()}</td>
+        <td class="num">${money(d.gold)}</td><td class="num">${money(d.steady)}</td><td class="num">${money(d.long)}</td>
+        <td class="num"><b>${money(d.total)}</b></td>${solo ? "" : `<td class="num">${money(d.steadyEach)}</td>`}</tr>` +
+      (farm.open === d.map_id ? `<tr class="shop"><td colspan="${cols}" id="farm-${Number(d.map_id)}"><p class="hint">Loading its best drops…</p></td></tr>` : "")).join("")
+      || `<tr><td colspan="${cols}" class="empty">${solo ? `No dungeon is ${margin}+ levels below level ${level}. Lower the margin, or pick Group.` : `No dungeon for level ${level}.`}</td></tr>`;
+    if (farm.open != null && rows.some(d => d.map_id === farm.open)) drawFarmDrops(farm.open);
+  }
+
+  async function drawFarmDrops(mapId) {
+    const cell = document.getElementById(`farm-${mapId}`);
+    const bosses = document.getElementById("f-bosses").checked;
+    try {
+      const rows = await priced(`{ where: map_id = ${Number(mapId)}${bosses ? " and is_boss" : ""}
+          group_by: item_id, item_name, quality, binding, sold_at is pick 'Auction house' when tradeable and h.p10_unit > sell_price else 'Vendor'
+          aggregate: per_run is per_run.sum(), unit is max(${unitValue}) / 10000, value is sum(per_run * (${unitValue})) / 10000
+            from_bosses is count() { where: is_boss }
+          order_by: value desc
+          limit: 15 }`);
+      if (farm.open !== mapId || !cell.isConnected) return;
+      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num">Each</th><th class="num">Value per run</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${itemLink({ item_id: r.item_id, name: r.item_name, quality: r.quality })}${r.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
+          <td>${esc(r.sold_at)}</td><td class="num">${r.per_run >= 1 ? r.per_run.toFixed(1) : r.per_run >= 0.1 ? r.per_run.toFixed(2) : `1 in ${Math.round(1 / r.per_run)}`}</td>
+          <td class="num">${money(r.unit)}</td><td class="num">${money(r.value)}</td></tr>`).join("")}</tbody></table>
+        <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now; a rare item may sell slowly.</p>`;
+    } catch (e) { cell.innerHTML = ""; showError("Farming", e); }
+  }
+
   document.getElementById("g-ruleset").addEventListener("change", (ev) => {
     if (![...RULESETS, "All rulesets"].includes(ev.target.value)) return;
     scope = ev.target.value;
@@ -1048,6 +1177,7 @@
     if (loaded.factions) refreshFactions();
     if (loaded.crafting) refreshCrafting();
     if (loaded.leveling) refreshLeveling();
+    if (loaded.farming) refreshFarming();
     if (currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
   });
 

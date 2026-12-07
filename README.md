@@ -19,6 +19,7 @@ scripts/recipes.py          every profession's recipes and reagents, and the gam
 scripts/vendor_prices.py    vendor_reagents.csv to item ids and vendor prices
 scripts/recipe_sources.py   who trains each recipe or sells its pattern, and what events' quests ask for (CMaNGOS)
 scripts/events.py           the world event calendar, from the game client
+scripts/dungeons.py         each dungeon's creatures, gold and loot per run, from CMaNGOS
 scripts/sales.py            sales estimated from listings that disappear between snapshots
 scripts/credible.py         a small client for Credible's table and load API
 scripts/backfill.py         one-time Forever AH backfill of daily history (Nov 23-29, 2026)
@@ -153,6 +154,24 @@ Event starts are marked on the item charts.
   (`scripts/recipe_sources.py`): the quests each event lists or its NPCs take, their
   required items, and the reagents of the ones a recipe makes. Forever may have
   changed some; it refreshes with the recipes after a patch.
+
+## Farming
+
+The Farming tab ranks dungeons by what one run is worth (every spawn killed once, not
+per hour): the gold mobs drop, plus their loot at your house's 10th-percentile price
+when it can sell on the auction house for more than a vendor pays, else the vendor
+price. Steady value counts drops seen at least once in ten runs; long shots are the
+rarer drops, worth their share on average. Solo shows dungeons whose mobs are a set
+number of levels below you; group shows each person's share.
+
+`scripts/dungeons.py` reads Classic Era's loot tables, spawns and gold drops from the
+CMaNGOS classic-db dump as the server rolls them (independent drops, one-of groups,
+nested reference tables; quest drops left out), with dungeon names from the client's
+`Map` table and item binding and vendor prices from `ItemSparse` (Forever's rows, which
+cover only what it added or changed, then Classic Era's). Bosses are approximate: the
+boss rank, or a single-spawn elite whose loot has a green or better item at 10% or more.
+Forever's new dungeons are not in the dump; an addon's Forever loot tables (Dungeon
+Codex, GPLv2) could fill them in.
 
 ## Scheduler
 

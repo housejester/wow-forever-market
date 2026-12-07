@@ -47,6 +47,13 @@ KEEP = {"creature": ["guid", "id"],
         "quest_template": ["entry", "Title"] + [f"ReqItemId{i}" for i in range(1, 5)] + [f"ReqItemCount{i}" for i in range(1, 5)]}
 
 
+def classic_db(dest: pathlib.Path) -> pathlib.Path:
+    """The pinned CMaNGOS classic-db dump, downloaded once into dest/cmangos."""
+    raw = dest / "cmangos"
+    raw.mkdir(parents=True, exist_ok=True)
+    return _get(CLASSIC_DB_URL, raw / f"classic-db-{CLASSIC_DB_SHA[:12]}.sql.gz")
+
+
 def _get(url: str, dest: pathlib.Path) -> pathlib.Path:
     if not dest.exists():
         req = urllib.request.Request(url, headers={"User-Agent": "wow-forever-market"})
@@ -86,25 +93,26 @@ def _rows(values: str):
         i += 1
 
 
-def read_dump(path: pathlib.Path) -> dict:
+def read_dump(path: pathlib.Path, tables=None) -> dict:
     """The rows and column names of the tables we read, from the gzipped dump."""
-    cols = {t: [] for t in TABLES}
-    data = {t: [] for t in TABLES}
+    tables = tables or TABLES
+    cols = {t: [] for t in tables}
+    data = {t: [] for t in tables}
     current = None
     with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
         for line in f:
             if line.startswith("CREATE TABLE `"):
                 name = line.split("`")[1]
-                current = name if name in TABLES else None
+                current = name if name in tables else None
                 continue
             if current and line.startswith("  `"):
                 cols[current].append(line.split("`")[1])
                 continue
             if line.startswith("INSERT INTO `"):
                 name = line.split("`")[1]
-                if name in TABLES:
+                if name in tables:
                     data[name].extend(_rows(line[line.index(" VALUES ") + 8:]))
-    return {t: [dict(zip(cols[t], r)) for r in data[t]] for t in TABLES}
+    return {t: [dict(zip(cols[t], r)) for r in data[t]] for t in tables}
 
 
 def sources(recipe_skill: pathlib.Path, wago_dir: pathlib.Path, dest: pathlib.Path) -> pathlib.Path:
