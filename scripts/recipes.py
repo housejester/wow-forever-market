@@ -69,7 +69,7 @@ def fetch_skill(dest: pathlib.Path) -> pathlib.Path:
     raw = dest / "wago"
     raw.mkdir(parents=True, exist_ok=True)
     for table in ("SkillLineAbility", "ItemXItemEffect", "ItemEffect", "Item", "ItemSparse",
-                  "SpellCooldowns", "SpellCategories", "SpellCategory"):
+                  "SpellCooldowns", "SpellCategories", "SpellCategory", "SpellEffect", "SpellReagents"):
         req = urllib.request.Request(WAGO.format(table=table), headers={"User-Agent": "wow-forever-market"})
         with urllib.request.urlopen(req, timeout=300) as r:
             (raw / f"{table}.csv").write_bytes(r.read())
@@ -189,6 +189,99 @@ def add_learning(out: pathlib.Path) -> None:
         left join '{src}' g using (recipe_id)
       ) to '{merged}' (format parquet)""")
     merged.replace(out / "recipes.parquet")
+    add_tool_crafts(out)
+
+
+# Professions by skill line id, for the skill a tool requires.
+SKILL_LINES = {129: "First Aid", 164: "Blacksmithing", 165: "Leatherworking", 171: "Alchemy", 182: "Herbalism",
+               185: "Cooking", 186: "Mining", 197: "Tailoring", 202: "Engineering", 333: "Enchanting",
+               356: "Fishing", 393: "Skinning"}
+TOOL_RECIPE_BASE = 9_000_000
+
+
+def add_tool_crafts(out: pathlib.Path) -> None:
+    """Crafts made by using a reusable tool rather than a profession recipe: the Salt
+    Shaker turns Deeprock Salt into Refined Deeprock Salt on a 3-day cooldown, the
+    Snowmaster 9000 makes Snowballs. An item whose on-use spell creates an item from
+    reagents that do not include the item itself. Appended to recipes.parquet and
+    recipe_reagents.parquet with recipe_id = 9,000,000 + the spell id, learned_from
+    'tool' and the tool as recipe_item_id. Forever's client rows where it has them,
+    else Classic Era's (Forever's tables hold only what it added or changed)."""
+    raw = out / "wago"
+    era = {t: recipe_sources._get(recipe_sources.WAGO_ERA.format(table=t), raw / f"era_{t}.csv")
+           for t in ("ItemEffect", "SpellEffect", "SpellReagents", "SpellCooldowns", "ItemSparse")}
+    regs = ", ".join([f"Reagent_{i}" for i in range(8)] + [f"ReagentCount_{i}" for i in range(8)])
+    con = duckdb.connect()
+    con.execute(f"""create view eff as select * from (
+        select SpellID, Effect, EffectItemType, cast(least(EffectBasePointsF, 1000) as integer) EffectBasePoints, 0 p from read_csv('{raw / 'SpellEffect.csv'}', header=true)
+        union all select SpellID, Effect, EffectItemType, EffectBasePoints, 1 from read_csv('{era['SpellEffect']}', header=true)
+      ) qualify min(p) over (partition by SpellID) = p""")
+    con.execute(f"""create view rea as select * from (
+        select SpellID, {regs}, 0 p from read_csv('{raw / 'SpellReagents.csv'}', header=true)
+        union all select SpellID, {regs}, 1 from read_csv('{era['SpellReagents']}', header=true)
+      ) qualify min(p) over (partition by SpellID) = p""")
+    con.execute(f"""create view cd as select * from (
+        select SpellID, RecoveryTime, CategoryRecoveryTime, 0 p from read_csv('{raw / 'SpellCooldowns.csv'}', header=true)
+        union all select SpellID, RecoveryTime, CategoryRecoveryTime, 1 from read_csv('{era['SpellCooldowns']}', header=true)
+      ) qualify min(p) over (partition by SpellID) = p""")
+    con.execute(f"""create view items as select * from (
+        select ID, Display_lang, RequiredSkill, RequiredSkillRank, 0 p from read_csv('{raw / 'ItemSparse.csv'}', header=true)
+        union all select ID, Display_lang, RequiredSkill, RequiredSkillRank, 1 from read_csv('{era['ItemSparse']}', header=true)
+      ) qualify min(p) over (partition by ID) = p""")
+    con.execute(f"""create view uses as
+        select ParentItemID tool, SpellID spell from read_csv('{era['ItemEffect']}', header=true) where TriggerType = 0
+        union select x.ItemID, e.SpellID from read_csv('{raw / 'ItemXItemEffect.csv'}', header=true) x
+        join read_csv('{raw / 'ItemEffect.csv'}', header=true) e on e.ID = x.ItemEffectID where e.TriggerType = 0""")
+    con.execute(f"""
+      create table tc as
+      select distinct cast({TOOL_RECIPE_BASE} + u.spell as bigint) recipe_id, u.tool tool_id, t.Display_lang tool_name,
+             cast(t.RequiredSkill as integer) skill_line, cast(t.RequiredSkillRank as integer) skill_rank,
+             cast(e.EffectItemType as bigint) product_item_id, m.Display_lang product_name,
+             greatest(1, least(coalesce(e.EffectBasePoints, 0), 1000)) quantity_made,
+             nullif(greatest(coalesce(c.RecoveryTime, 0), coalesce(c.CategoryRecoveryTime, 0)), 0) / 3600000.0 cooldown_hours,
+             r.*
+      from uses u
+      join eff e on e.SpellID = u.spell and e.Effect = 24 and e.EffectItemType > 0
+      join rea r on r.SpellID = u.spell and r.Reagent_0 > 0
+      join items t on t.ID = u.tool
+      join items m on m.ID = e.EffectItemType
+      left join cd c on c.SpellID = u.spell
+      where u.tool not in (r.Reagent_0, r.Reagent_1, r.Reagent_2, r.Reagent_3, r.Reagent_4, r.Reagent_5, r.Reagent_6, r.Reagent_7)
+    """)
+    prof = " ".join(f"when {k} then '{v}'" for k, v in SKILL_LINES.items())
+    recipes_path, reagents_path = out / "recipes.parquet", out / "recipe_reagents.parquet"
+    build = con.execute(f"select any_value(build) from '{recipes_path}'").fetchone()[0]
+    con.execute(f"""
+      create table new_recipes as
+      select cast('{build}' as varchar) build, recipe_id, cast(product_name as varchar) recipe_name,
+             cast(coalesce(skill_line, 0) as bigint) profession_id,
+             cast(coalesce(case skill_line {prof} end, 'Tools') as varchar) profession,
+             cast('Tools' as varchar) skill_tier, cast(null as integer) tier_min_skill, cast(null as integer) tier_max_skill,
+             cast('Made with ' || tool_name as varchar) category, product_item_id, cast(product_name as varchar) product_name,
+             cast(quantity_made as double) quantity_made,
+             cast(list_count(list_filter([Reagent_0, Reagent_1, Reagent_2, Reagent_3, Reagent_4, Reagent_5, Reagent_6, Reagent_7], lambda x: x > 0)) as integer) reagent_count,
+             cooldown_hours, cast(case when cooldown_hours is not null then tool_name end as varchar) cooldown_group,
+             cast('tool' as varchar) learned_from, cast(nullif(skill_rank, 0) as integer) learn_skill,
+             cast(tool_id as bigint) recipe_item_id, cast(tool_name as varchar) recipe_item_name
+      from tc
+    """)
+    con.execute(f"""
+      create table new_reagents as
+      select cast('{build}' as varchar) build, recipe_id, cast(item as bigint) reagent_item_id, cast(i.Display_lang as varchar) reagent_name,
+             cast(n as integer) quantity
+      from (select recipe_id, unnest([Reagent_0, Reagent_1, Reagent_2, Reagent_3, Reagent_4, Reagent_5, Reagent_6, Reagent_7]) item,
+                   unnest([ReagentCount_0, ReagentCount_1, ReagentCount_2, ReagentCount_3, ReagentCount_4, ReagentCount_5, ReagentCount_6, ReagentCount_7]) n
+            from tc) x
+      left join items i on i.ID = x.item
+      where item > 0
+    """)
+    for path, new in ((recipes_path, "new_recipes"), (reagents_path, "new_reagents")):
+        tmp = path.with_suffix(".tools.parquet")
+        con.execute(f"""copy (select * from '{path}' where recipe_id < {TOOL_RECIPE_BASE}
+                             union all by name select * from {new}) to '{tmp}' (format parquet)""")
+        tmp.replace(path)
+    n = con.execute("select count(*) from new_recipes").fetchone()[0]
+    print(f"recipes: {n} tool crafts added")
 
 
 def main() -> None:

@@ -84,6 +84,13 @@ model can look a reagent's price up in the house it is crafted in.
 Vendor discounts (the Bartering legacy points and reputation) are set in the page
 and saved in the browser; they apply to the reagents bought from a vendor.
 
+Recipes also include crafts made by using a reusable tool rather than a recipe (the
+Salt Shaker turns Deeprock Salt into Refined Deeprock Salt on a 3-day cooldown): an
+item whose on-use spell creates an item from reagents other than itself, from the
+client's ItemEffect, SpellEffect and SpellReagents tables. Each recipe's shopping list
+shows where making a reagent yourself beats buying it, and the profit if you do; the
+Find box searches every recipe by product or name, profitable or not.
+
 ## Leveling
 
 The Leveling tab plans a route up a profession in one auction house at today's

@@ -200,6 +200,7 @@
     <div class="controls">
       <label>Faction <span class="chips" id="c-faction">
         <button aria-pressed="true" data-v="Alliance">Alliance</button><button aria-pressed="false" data-v="Horde">Horde</button><button aria-pressed="false" data-v="Blackwater">Blackwater</button></span></label>
+      <label>Find <input type="search" id="c-search" placeholder="Item or recipe, e.g. Cured Rugged Hide" autocomplete="off" style="width:240px"></label>
       <label>Profession <select id="c-prof"><option value="">All professions</option></select></label>
       <label>Sells at least <select id="c-demand"><option value="0">any</option><option value="1" selected>1 a day</option><option value="5">5 a day</option><option value="20">20 a day</option></select></label>
       <label><input type="checkbox" id="c-cooldown"> Include cooldown recipes</label>
@@ -679,6 +680,8 @@
       case "trainer": return { short: `Trainer ${money(r.trainer_fee_gold)}`, long: `Any ${esc(r.profession)} trainer, ${money(r.trainer_fee_gold)}, from skill ${r.learn_skill}` };
       case "vendor": return { short: `Vendor ${money(r.pattern_vendor_gold)}${r.pattern_limited ? "*" : ""}`,
         long: `${esc(r.recipe_item_name ?? "Its pattern")} from ${esc(r.pattern_vendors ?? "a vendor")}, ${money(r.pattern_vendor_gold)}${r.pattern_limited ? " (limited stock)" : ""}, from skill ${r.learn_skill}${ah ? `; or ${ah}` : ""}` };
+      case "tool": return { short: `Tool${r.pattern_ah_price != null ? ` ${money(r.pattern_ah_price)}` : ""}`,
+        long: `Use ${esc(r.recipe_item_name ?? "a tool")}${r.learn_skill ? ` (needs ${esc(r.profession)} ${r.learn_skill})` : ""}; it is not used up${ah ? `; ${ah}` : ""}` };
       case "pattern": return { short: r.pattern_ah_price != null ? `AH ${money(r.pattern_ah_price)}` : "Drop or quest",
         long: `${esc(r.recipe_item_name ?? "A pattern")}, from a drop, quest or other source${ah ? `; ${ah}` : ""}, from skill ${r.learn_skill}` };
       default: return { short: "Unknown", long: "Not in Classic Era's trainer or vendor data: most of these are new in Forever" };
@@ -710,6 +713,7 @@
       craft.rank = v; setChips("c-rank", v); drawCrafts();
     });
     for (const id of ["c-prof", "c-demand", "c-cooldown"]) document.getElementById(id).addEventListener("change", drawCrafts);
+    document.getElementById("c-search").addEventListener("input", drawCrafts);
     document.querySelector("#t-crafts tbody").addEventListener("click", (ev) => {
       if (ev.target.closest("a.item, input")) return;
       const tr = ev.target.closest("tr.craft");
@@ -741,8 +745,11 @@
     const cooldowns = document.getElementById("c-cooldown").checked;
     const allHouses = !RULESETS.includes(scope);
     const key = (r) => ({ profit: r.profit, roi: r.ret ?? -Infinity, daily: r.daily }[craft.rank]);
+    // A search shows every recipe whose product or name matches, profitable or not.
+    const q = document.getElementById("c-search").value.trim().toLowerCase();
     const rows = craft.rows.map(withDiscount)
-      .filter(r => r.profit > 0 && (!prof || r.profession === prof) && (r.sold_per_day ?? 0) >= minSold && (cooldowns || !r.has_cooldown))
+      .filter(r => q ? `${r.product_name} ${r.recipe_name}`.toLowerCase().includes(q)
+        : r.profit > 0 && (!prof || r.profession === prof) && (r.sold_per_day ?? 0) >= minSold && (cooldowns || !r.has_cooldown))
       .sort((a, b) => key(b) - key(a));
     const best = rows[0];
     document.getElementById("k-crafts").textContent = rows.length.toLocaleString();
@@ -759,11 +766,11 @@
         <td>${itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })}${made}${cd}</td>
         <td>${esc(r.profession)}</td><td title="${learnInfo(r).long.replace(/<[^>]+>/g, "")}">${learnInfo(r).short}</td>${allHouses ? `<td>${esc(r.ruleset)}</td>` : ""}
         <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}</td>
-        <td class="num up">${money(r.profit)}${r.has_cooldown ? `<div class="hint" style="margin:0">per cooldown · ${money(r.profit * 24 / r.cooldown_hours)} a day</div>` : ""}</td><td class="num">${pct(r.ret)}</td>
+        <td class="num ${r.profit >= 0 ? "up" : "down"}">${r.profit >= 0 ? "" : "−"}${money(Math.abs(r.profit))}${r.has_cooldown ? `<div class="hint" style="margin:0">per cooldown · ${money(r.profit * 24 / r.cooldown_hours)} a day</div>` : ""}</td><td class="num">${pct(r.ret)}</td>
         <td class="num">${r.sold_per_day == null ? "–" : r.sold_per_day.toFixed(r.sold_per_day < 10 ? 1 : 0)}</td>
         <td class="num">${(r.product_listed ?? 0).toLocaleString()}</td></tr>` +
         (open ? `<tr class="shop"><td colspan="${cols}" id="shop-${esc(k)}"><p class="hint">Loading the shopping list…</p></td></tr>` : "");
-    }).join("") || `<tr><td colspan="${cols}" class="empty">No profitable crafts with these filters.</td></tr>`;
+    }).join("") || `<tr><td colspan="${cols}" class="empty">${q ? `No recipe here makes "${esc(q)}" with every reagent priced.` : "No profitable crafts with these filters."}</td></tr>`;
     document.getElementById("c-more").textContent = rows.length > 100 ? `Showing the top 100 of ${rows.length.toLocaleString()}.` : "";
     if (craft.open) {
       const r = rows.find(x => `${x.recipe_id}:${x.house_id}` === craft.open);
@@ -781,11 +788,21 @@
       }
       if (craft.open !== k || !cell.isConnected) return;
       const f = vendorFactor(), n = craft.crafts;
+      // Make or buy: the cheapest recipe in this house that makes a reagent, per unit.
+      const makers = new Map();
+      for (const m of craft.rows) {
+        if (m.house_id !== r.house_id || m.recipe_id === r.recipe_id) continue;
+        const each = withDiscount(m).cost / (m.units_made || 1);
+        const cur = makers.get(m.product_item_id);
+        if (!cur || each < cur.each) makers.set(m.product_item_id, { ...m, each });
+      }
       const lines = shoppingCache.get(k).map(x => {
         const unit = x.buy_at === "Vendor" ? x.vendor_price * f : x.ah_price;
-        return { ...x, unit, need: x.quantity * n, total: unit * x.quantity * n };
+        const make = makers.get(x.reagent_item_id);
+        return { ...x, unit, need: x.quantity * n, total: unit * x.quantity * n, make: make && make.each < unit ? make : null };
       });
       const total = lines.reduce((s, x) => s + x.total, 0);
+      const madeTotal = lines.reduce((s, x) => s + (x.make ? x.make.each : x.unit) * x.need, 0);
       cell.innerHTML = `<div class="controls" style="margin-bottom:8px">
           <label>Crafts <input type="number" id="c-n" min="1" max="1000" value="${n}"></label>
           <span class="hint" style="margin:0">${esc(r.recipe_name)} · ${esc(r.house_name)}${r.units_made > 1 ? ` · makes ${Number(r.units_made.toFixed(1))} each` : ""}</span>
@@ -795,10 +812,12 @@
         <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">Listed here</th></tr></thead><tbody>
         ${lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
           <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
-          <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("")}
+          <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>` +
+          (x.make ? `<tr><td colspan="6" class="hint" style="padding-left:24px">or make it: ${esc(x.make.recipe_name)} (${esc(x.make.profession)}${x.make.learned_from === "tool" ? `, with ${esc(x.make.recipe_item_name)}` : ""}) for ${money(x.make.each)} each${x.make.has_cooldown ? `, one per ${cooldownText(x.make.cooldown_hours)} cooldown` : ""}</td></tr>` : "")).join("")}
         <tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
         <tr><td colspan="4">Sells for, after the cut</td><td class="num">${money(r.sale_value * n)}</td><td></td></tr>
-        <tr><td colspan="4"><b>Profit</b></td><td class="num up"><b>${money(r.sale_value * n - total)}</b></td><td></td></tr>
+        <tr><td colspan="4"><b>Profit</b></td><td class="num ${r.sale_value * n - total >= 0 ? "up" : "down"}"><b>${r.sale_value * n - total >= 0 ? "" : "−"}${money(Math.abs(r.sale_value * n - total))}</b></td><td></td></tr>
+        ${madeTotal < total - 0.0001 ? `<tr><td colspan="4"><b>Profit making the reagents marked above yourself</b></td><td class="num up"><b>${money(r.sale_value * n - madeTotal)}</b></td><td></td></tr>` : ""}
         </tbody></table>
         <p class="hint" style="margin:8px 0 0">${(r.product_listed ?? 0).toLocaleString()} already listed here; about ${r.sold_per_day == null ? "–" : r.sold_per_day.toFixed(1)} sell a day across the region. Prices are each house's 10th percentile, so a big order climbs past it.</p>`;
       cell.querySelector("#c-n").addEventListener("change", (ev) => {
