@@ -1,5 +1,5 @@
 # Snapshots every WoW: Forever auction house each hour and appends it to the
-# app's Credible database; once a day (the 10:00 UTC run) also loads
+# app's Credible database; once a day (the first run after 09:00 UTC) also loads
 # TradeSkillMaster's files. History lives in the database's keyed tables, which
 # loads only ever append to (scripts/sync.py).
 #

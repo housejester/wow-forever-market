@@ -10,7 +10,8 @@ Every run
   2. fetches details for items the history.items table does not name yet and merges
      them in (keyed by item_id)
 
-Once a day (the 10:00 UTC run, or --daily), also
+Once a day (the first run after 09:00 UTC that finds today's TSM files not loaded,
+or --daily), also
   3. downloads TradeSkillMaster's region and per-ruleset files once (their terms: at
      most once per update) and loads them:
      tsm_latest                    replaced: today's region values and sale signals
@@ -38,7 +39,7 @@ from credible import Credible
 REPO = pathlib.Path(__file__).resolve().parent.parent
 DATABASE = "forever"
 PACKAGE, MODEL = "wow-forever-market", "wow.malloy"
-DAILY_HOUR_UTC = 10
+DAILY_HOUR_UTC = 9   # TSM's region file updates around 08:40 UTC
 
 KEYS = {
     "history.market_snapshots": ["snapshot_at", "house_id", "item_id"],
@@ -85,6 +86,22 @@ def known_items(cred: Credible):
     return named, missing
 
 
+def daily_due(cred: Credible, at) -> bool:
+    """The once-a-day steps run in the first run after TSM's daily update (about
+    08:40 UTC) that finds today's TSM files not loaded yet. Keyed to what is loaded,
+    not to one hour, because GitHub's schedule skips hours; still once a day, so
+    TSM's files are downloaded once per update."""
+    if at.hour < DAILY_HOUR_UTC:
+        return False
+    try:
+        got = cred.query(PACKAGE, MODEL, "run: tsm_history -> { aggregate: latest_day is snapshot_date.max() }")
+    except RuntimeError as e:
+        print(f"daily: could not read the TSM history ({str(e)[:160]}); skipping the daily steps this run")
+        return False
+    latest = str((got[0] or {}).get("latest_day") or "")[:10] if got else ""
+    return latest < at.date().isoformat()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("build/sync"))
@@ -96,7 +113,7 @@ def main() -> None:
     os.environ.setdefault("CRED_ENV", "wow-forever")
     cred = Credible(cred=args.cred)
     at = bnet.hour_now()
-    daily = args.daily or at.hour == DAILY_HOUR_UTC
+    daily = args.daily or daily_due(cred, at)
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
 

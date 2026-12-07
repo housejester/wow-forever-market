@@ -49,7 +49,7 @@ Every hour, `.github/workflows/hourly-sync.yml` snapshots all 15 auction houses
 | `history.market_snapshots` | keyed by `snapshot_at, house_id, item_id`; merged, so appended | every hour, ~97k rows: 12 houses, 4 rulesets and all combined |
 | `latest_market` | replaced | every hour: the newest snapshot, for "now" views |
 | `history.items` | keyed by `item_id`; merged | new items as they appear |
-| `history.tsm_region`, `history.tsm_realm` | keyed by date (and ruleset, faction) and item; merged | once a day, 10:00 UTC |
+| `history.tsm_region`, `history.tsm_realm` | keyed by date (and ruleset, faction) and item; merged | once a day: the first run after 09:00 UTC |
 | `tsm_latest`, `houses`, `events` | replaced | once a day |
 
 Each merge brings one snapshot hour (or one day of TradeSkillMaster files), keyed
