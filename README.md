@@ -83,12 +83,21 @@ and saved in the browser; they apply to the reagents bought from a vendor.
 
 ## Leveling
 
-The Leveling tab plans the cheapest route up a profession in one auction house at
-today's prices. At each skill point it takes the craft with the lowest expected
-cost per point: what one craft's reagents cost, less what the product sells for
-(to a vendor by default), divided by the chance of a point. A craft is certain to
-give a point below its yellow skill; from yellow the chance falls in a straight
-line to zero at gray.
+The Leveling tab plans a route up a profession in one auction house at today's
+prices. At each skill point it takes the craft with the lowest expected cost per
+point: what one craft's reagents cost, divided by the chance of a point, plus a
+share of what learning the recipe costs (spread over the points it can cover). A
+craft is certain to give a point below its yellow skill; from yellow the chance
+falls in a straight line to zero at gray. Two routes: Cheapest adds a few copper
+per craft, so near ties go to fewer crafts; Fewest crafts adds 5 gold per craft,
+so it keeps to orange and yellow, like the guides' standard paths. Selling what
+you make does not steer the route; it shows as what comes back.
+
+By default a route uses trainer recipes, patterns vendors sell, and other patterns
+only when one is listed on that house's auction house now. Checked on 2026-12-07
+against goldcap.gg's cheapest Forever Tailoring route at US PvP Horde (438 crafts,
+464g of reagents): Cheapest planned 429 crafts and 398g, Fewest crafts 346 crafts
+and 419g, on nearly the same recipes up to 269.
 
 The thresholds, and which pattern or plans item teaches a recipe, come from the
 Forever client's own tables, published by [wago.tools](https://wago.tools)

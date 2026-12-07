@@ -218,17 +218,19 @@
       <label>From skill <input type="number" id="l-from" min="1" max="299" value="1"></label>
       <label>to <input type="number" id="l-to" min="2" max="300" value="300"></label>
       <label>What you make <select id="l-sell"><option value="vendor" selected>Sell to a vendor</option><option value="ah">Sell on the auction house</option><option value="none">Keep it</option></select></label>
+      <label>Route <span class="chips" id="l-mode">
+        <button aria-pressed="true" data-v="cheap">Cheapest</button><button aria-pressed="false" data-v="fast">Fewest crafts</button></span></label>
       <label><input type="checkbox" id="l-vendor" checked> Patterns sold by vendors</label>
-      <label><input type="checkbox" id="l-patterns"> Patterns from drops and quests, and unknown sources</label>
+      <label>Other patterns <select id="l-other"><option value="ah" selected>If on the auction house here</option><option value="any">Any (drops, quests, unknown)</option><option value="none">None</option></select></label>
     </div>
     <div class="grid">
-      <div class="card kpi span-4"><div class="label">Expected cost</div><div class="value" id="k-lcost">–</div><div class="note" id="k-lcost-n"></div></div>
+      <div class="card kpi span-4"><div class="label">Reagents to buy</div><div class="value" id="k-lcost">–</div><div class="note" id="k-lcost-n"></div></div>
       <div class="card kpi span-4"><div class="label">Crafts</div><div class="value" id="k-lcrafts">–</div><div class="note" id="k-lcrafts-n">expected; luck varies in yellow and green</div></div>
       <div class="card kpi span-4"><div class="label">Vendor discounts</div><div class="value" id="k-ldisc">–</div><div class="note">set on the Crafting tab</div></div>
       <div class="card span-12">
-        <h2>Cheapest route at today's prices</h2>
-        <p class="hint" id="l-hint">At each skill point, the craft with the lowest expected cost per point: reagents at this house's prices now, less what the product sells for, divided by the chance of a point (certain below yellow, falling to zero at gray). Each recipe counts from the skill its trainer or pattern requires; recipes with a cooldown are left out. Trainers, vendors and their fees are Classic Era's (CMaNGOS), moved to Forever's skill ranges.</p>
-        <div class="scroll"><table id="t-route"><thead><tr><th>Skill</th><th>Craft</th><th>Learn</th><th class="num">Crafts</th><th class="num">Net each</th><th class="num">Step cost</th></tr></thead><tbody></tbody></table></div>
+        <h2>Route at today's prices</h2>
+        <p class="hint" id="l-hint">At each skill point, the craft with the lowest expected cost per point: its reagents at this house's prices now, divided by the chance of a point (certain below yellow, falling to zero at gray), plus a share of what learning it costs. Cheapest also counts a few copper per craft, so it never grinds a green recipe for a copper saved; Fewest crafts counts 5 gold per craft, so it keeps to orange and yellow. Selling what you make is not part of the choice: it shows as what comes back. Each recipe counts from the skill its trainer or pattern requires; recipes with a cooldown are left out. Trainers, vendors and their fees are Classic Era's (CMaNGOS), moved to Forever's skill ranges.</p>
+        <div class="scroll"><table id="t-route"><thead><tr><th>Skill</th><th>Craft</th><th>Learn</th><th class="num">Crafts</th><th class="num">Each</th><th class="num">Step cost</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card span-12">
         <h2>Shopping list for the whole route</h2>
@@ -710,7 +712,11 @@
   // ---- leveling tab -------------------------------------------------------
   // craft -> leveling gives every recipe of the profession in one house with its thresholds
   // and cost; the route is planned here so discounts and options re-plan at once.
-  const level = { faction: craft.faction, recipes: [], lines: [], key: "" };
+  const level = { faction: craft.faction, recipes: [], lines: [], key: "", mode: "cheap" };
+  // What learning a recipe costs: the trainer's fee, the vendor's price for its pattern, or
+  // the pattern's auction house price here (null when it is not for sale here).
+  const learnCost = (r) => r.learned_from === "trainer" ? r.trainer_fee_gold : r.learned_from === "vendor" ? r.pattern_vendor_gold
+    : r.learned_from === "pattern" ? r.pattern_ah_price : 0;
   const levelRuleset = () => RULESETS.includes(scope) ? scope : "Normal";
   const RANKS = [[75, "Journeyman"], [150, "Expert"], [225, "Artisan"]];
 
@@ -725,7 +731,12 @@
       level.faction = v; setChips("l-faction", v); refreshLeveling();
     });
     sel.addEventListener("change", () => { store.set("lprof", sel.value); refreshLeveling(); });
-    for (const id of ["l-from", "l-to", "l-sell", "l-vendor", "l-patterns"]) document.getElementById(id).addEventListener("change", drawRoute);
+    for (const id of ["l-from", "l-to", "l-sell", "l-vendor", "l-other"]) document.getElementById(id).addEventListener("change", drawRoute);
+    document.getElementById("l-mode").addEventListener("click", (ev) => {
+      const v = ev.target?.dataset?.v;
+      if (!["cheap", "fast"].includes(v) || v === level.mode) return;
+      level.mode = v; setChips("l-mode", v); drawRoute();
+    });
     await refreshLeveling();
   }
 
@@ -749,7 +760,11 @@
   function planRoute(from, to, opts) {
     const f = vendorFactor();
     const allowed = (r) => r.learned_from === "automatic" || r.learned_from === "trainer" ||
-      (r.learned_from === "vendor" && opts.vendor) || opts.patterns;
+      (r.learned_from === "vendor" && opts.vendor) || opts.other === "any" ||
+      (r.learned_from === "pattern" && opts.other === "ah" && r.pattern_ah_price != null);
+    // Gold counted per craft on top of its reagents: a few copper for Cheapest, so a near
+    // tie goes to fewer crafts; 5 gold for Fewest crafts, so time outweighs reagents.
+    const perCraft = opts.mode === "fast" ? 5 : 0.0005;
     // Cooldown recipes (Mooncloth, transmutes) can't be repeated, so they never carry a route.
     const priced = level.recipes.filter(r => r.unpriced_reagents === 0 && r.yellow_skill > 0 && r.gray_skill > 0 && !r.has_cooldown).map(r => {
       const back = opts.sell === "none" || r.product_item_id == null ? 0
@@ -757,7 +772,9 @@
       const gross = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * f;
       // Unknown sources count from yellow: nothing says when they can be learned.
       const start = Math.max(1, r.learn_skill ?? r.yellow_skill);
-      return { ...r, gross, back, net: gross - back, start, allowed: allowed(r) };
+      // Learning it, spread over the points it can cover in this range.
+      const span = Math.max(1, Math.min(r.gray_skill, to) - Math.max(start, from));
+      return { ...r, gross, back, net: gross - back, start, allowed: allowed(r), learnPerPoint: (learnCost(r) ?? 0) / span };
     });
     const steps = [], gaps = [];
     let cur = null;
@@ -767,7 +784,7 @@
         if (s < r.start) continue;
         const p = chance(r, s) * r.skill_ups;
         if (p <= 0) continue;
-        const cpp = r.net / p;
+        const cpp = (r.gross + perCraft) / p + r.learnPerPoint;
         if (cpp < bestCpp || (cpp === bestCpp && r.gray_skill > best.gray_skill)) { best = r; bestCpp = cpp; }
       }
       return [best, bestCpp];
@@ -779,7 +796,7 @@
       // a route of a few crafts beats one that switches every point for pennies.
       if (cur && cur.allowed && s >= cur.start) {
         const p = chance(cur, s) * cur.skill_ups;
-        if (p > 0 && cur.net / p <= bestCpp + Math.max(Math.abs(bestCpp) * 0.1, 0.0001)) best = cur;
+        if (p > 0 && (cur.gross + perCraft) / p <= bestCpp + Math.max(Math.abs(bestCpp) * 0.1, 0.0001)) best = cur;
       }
       // Nothing the options allow covers this point: take the cheapest of the rest and flag it.
       if (!best) [best, bestCpp] = cheapest(s, priced);
@@ -790,7 +807,7 @@
       else steps.push({ r: best, from: s, to: s + 1, expected: crafts, outside: !best.allowed });
       cur = best;
     }
-    for (const st of steps) { st.crafts = Math.ceil(st.expected - 1e-9); st.cost = st.crafts * st.r.net; }
+    for (const st of steps) { st.crafts = Math.ceil(st.expected - 1e-9); st.cost = st.crafts * st.r.gross; st.back = st.crafts * st.r.back; }
     return { steps, gaps };
   }
 
@@ -800,20 +817,19 @@
     const to = Math.max(from + 1, Math.min(300, Math.floor(Number(toEl.value) || 300)));
     fromEl.value = from; toEl.value = to;
     const opts = { sell: document.getElementById("l-sell").value, vendor: document.getElementById("l-vendor").checked,
-      patterns: document.getElementById("l-patterns").checked };
+      other: document.getElementById("l-other").value, mode: level.mode };
     const { steps, gaps } = planRoute(from, to, opts);
     const total = steps.reduce((a, st) => a + st.cost, 0), crafts = steps.reduce((a, st) => a + st.crafts, 0);
+    const back = steps.reduce((a, st) => a + st.back, 0);
     const prof = document.getElementById("l-prof").value;
-    // What learning the route's recipes costs: trainer fees and vendor patterns (or the
-    // pattern's auction house price), each recipe once. Kept apart from the crafting cost.
-    const learnCost = (r) => r.learned_from === "trainer" ? r.trainer_fee_gold : r.learned_from === "vendor" ? r.pattern_vendor_gold
-      : r.learned_from === "pattern" ? r.pattern_ah_price : 0;
+    // What learning the route's recipes costs, each recipe once, apart from the reagents.
     const used = [...new Set(steps.map(st => st.r))];
     const learn = used.reduce((a, r) => a + (learnCost(r) ?? 0), 0);
     const unpricedLearn = used.filter(r => r.learned_from === "pattern" && r.pattern_ah_price == null).length;
-    document.getElementById("k-lcost").textContent = !steps.length ? "–" : total < 0 ? `+${money(-total)} profit` : money(total);
+    document.getElementById("k-lcost").textContent = !steps.length ? "–" : money(total);
     document.getElementById("k-lcost-n").textContent = `${prof} ${from}–${to}, ${levelRuleset()} · ${level.faction}${RULESETS.includes(scope) ? "" : " (pick a ruleset above)"}` +
-      ` · plus ${money(learn)} to learn ${used.length} recipes${unpricedLearn ? ` (${unpricedLearn} patterns not for sale here)` : ""}`;
+      ` · plus ${money(learn)} to learn ${used.length} recipes${unpricedLearn ? ` (${unpricedLearn} patterns not for sale here)` : ""}` +
+      (opts.sell === "none" ? "" : ` · about ${money(back)} comes back selling what you make`);
     document.getElementById("k-lcrafts").textContent = crafts.toLocaleString();
     document.getElementById("k-lcrafts-n").textContent = gaps.length
       ? `no priced recipe for ${gaps.length} skill point${gaps.length > 1 ? "s" : ""} (from ${gaps[0]})` : "expected; luck varies in yellow and green";
@@ -832,8 +848,8 @@
       const badge = `<span class="badge">${color(r, st.from)} → ${color(r, st.to - 1)}</span>` +
         (st.outside ? ` <span class="badge" title="Nothing the options allow covers these points">only option</span>` : "");
       rows.push(`<tr><td>${st.from}–${st.to}</td><td>${made} ${badge}</td>
-        <td>${src}</td><td class="num">${st.crafts.toLocaleString()}</td><td class="num">${r.net < 0 ? "+" + money(-r.net) : money(r.net)}</td>
-        <td class="num">${st.cost < 0 ? "+" + money(-st.cost) : money(st.cost)}</td></tr>`);
+        <td>${src}</td><td class="num">${st.crafts.toLocaleString()}</td><td class="num">${money(r.gross)}</td>
+        <td class="num">${money(st.cost)}</td></tr>`);
     }
     document.querySelector("#t-route tbody").innerHTML = rows.join("") ||
       `<tr><td colspan="6" class="empty">${level.recipes.length ? "No priced recipe covers this range." : "Loading…"}</td></tr>`;
@@ -853,7 +869,7 @@
       <td class="num">${x.need.toLocaleString()}</td><td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
       <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("") +
       (list.length ? `<tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(gross)}</b></td><td></td></tr>
-        <tr><td colspan="4">Back from what you make (${esc(document.getElementById("l-sell").selectedOptions[0].text.toLowerCase())})</td><td class="num">${money(gross - total)}</td><td></td></tr>` : "");
+        <tr><td colspan="4">Comes back from what you make (${esc(document.getElementById("l-sell").selectedOptions[0].text.toLowerCase())})</td><td class="num">${money(back)}</td><td></td></tr>` : "");
   }
 
   document.getElementById("g-ruleset").addEventListener("change", (ev) => {
