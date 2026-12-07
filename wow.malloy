@@ -350,6 +350,20 @@ source: recipes is forever.table('recipes') extend {
     crafts_per_day is 24 / cooldown_hours
 }
 
+#(doc) Each profession's ranks: what a trainer charges for Apprentice, Journeyman, Expert and
+#(doc) Artisan (copper, before reputation discounts), the skill and character level each needs,
+#(doc) and the skill cap it raises to. Classic Era's trainers (CMaNGOS classic-db); a rank no
+#(doc) trainer teaches (Cooking's Expert and Artisan come from a book and a quest) is absent.
+source: profession_ranks is forever.table('profession_ranks') extend {
+  dimension:
+    trainer_fee_gold is trainer_fee / 10000
+  #(doc) One profession's ranks in order; refine with where: profession = 'Tailoring'
+  view: ranks is {
+    group_by: profession, rank_order, rank_name, required_skill, required_level, max_skill, trainer_fee_gold
+    order_by: profession, rank_order
+  }
+}
+
 source: vendor_reagents is forever.table('vendor_reagents') extend {
   primary_key: item_id
 }

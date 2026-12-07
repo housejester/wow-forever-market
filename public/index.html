@@ -833,13 +833,18 @@
   // ---- leveling tab -------------------------------------------------------
   // craft -> leveling gives every recipe of the profession in one house with its thresholds
   // and cost; the route is planned here so discounts and options re-plan at once.
-  const level = { faction: craft.faction, recipes: [], lines: [], key: "", mode: "cheap" };
-  // What learning a recipe costs: the trainer's fee, the vendor's price for its pattern, or
-  // the pattern's auction house price here (null when it is not for sale here).
-  const learnCost = (r) => r.learned_from === "trainer" ? r.trainer_fee_gold : r.learned_from === "vendor" ? r.pattern_vendor_gold
+  const level = { faction: craft.faction, recipes: [], lines: [], ranks: [], key: "", mode: "cheap", open: null, crafts: {} };
+  // Reputation discounts trainers as well as vendors; Bartering is a vendor discount.
+  const repFactor = () => 1 - Number(document.getElementById("c-rep").value);
+  // What learning a recipe costs: the trainer's fee (reputation discount), the vendor's
+  // price for its pattern (vendor discounts), or the pattern's auction house price here
+  // (null when it is not for sale here).
+  const learnCost = (r) => r.learned_from === "trainer" ? r.trainer_fee_gold * repFactor()
+    : r.learned_from === "vendor" ? r.pattern_vendor_gold * vendorFactor()
     : r.learned_from === "pattern" ? r.pattern_ah_price : 0;
   const levelRuleset = () => RULESETS.includes(scope) ? scope : "Normal";
-  const RANKS = [[75, "Journeyman"], [150, "Expert"], [225, "Artisan"]];
+  // The ranks and the cap each raises the skill to; fees come from profession_ranks.
+  const RANK_CAPS = [["Apprentice", 0, 75], ["Journeyman", 75, 150], ["Expert", 150, 225], ["Artisan", 225, 300]];
 
   async function loadLeveling() {
     const saved = store.get("lprof", "Tailoring");
@@ -853,6 +858,13 @@
     });
     sel.addEventListener("change", () => { store.set("lprof", sel.value); refreshLeveling(); });
     for (const id of ["l-from", "l-to", "l-sell", "l-vendor", "l-other", "l-days"]) document.getElementById(id).addEventListener("change", drawRoute);
+    document.querySelector("#t-route tbody").addEventListener("click", (ev) => {
+      if (ev.target.closest("a.item, input")) return;
+      const tr = ev.target.closest("tr.craft");
+      if (!tr) return;
+      level.open = level.open === tr.dataset.key ? null : tr.dataset.key;
+      drawRoute();
+    });
     document.getElementById("l-mode").addEventListener("click", (ev) => {
       const v = ev.target?.dataset?.v;
       if (!["cheap", "fast", "sell"].includes(v) || v === level.mode) return;
@@ -871,9 +883,10 @@
     const key = where;
     level.key = key;
     try {
-      const [recipes, lines] = await Promise.all([run("craft", `leveling + { where: ${where} }`), run("craft", `shopping_list + { where: ${where}; limit: 20000 }`)]);
+      const [recipes, lines, ranks] = await Promise.all([run("craft", `leveling + { where: ${where} }`), run("craft", `shopping_list + { where: ${where}; limit: 20000 }`),
+        run("profession_ranks", `ranks + { where: profession = '${prof}' }`).catch(() => [])]);
       if (level.key !== key) return;
-      level.recipes = recipes; level.lines = lines;
+      level.recipes = recipes; level.lines = lines; level.ranks = ranks; level.open = null; level.crafts = {};
       drawRoute();
     } catch (e) { showError("Professions: Level", e); }
   }
@@ -1024,8 +1037,18 @@
     const used = [...new Set(steps.map(st => st.r))];
     const learn = used.reduce((a, r) => a + (learnCost(r) ?? 0), 0);
     const unpricedLearn = used.filter(r => r.learned_from === "pattern" && r.pattern_ah_price == null).length;
+    // Ranks this range needs: each whose previous cap it climbs past (Apprentice when
+    // starting the profession), at the trainer's fee less the reputation discount.
+    const byRank = new Map(level.ranks.map(r => [r.rank_name, r]));
+    const ranksNeeded = RANK_CAPS.filter(([name, prevCap]) => name === "Apprentice" ? from <= 1 : to > prevCap && from <= prevCap)
+      .map(([name, prevCap, cap]) => ({ name, prevCap, cap, row: byRank.get(name), fee: byRank.has(name) ? byRank.get(name).trainer_fee_gold * repFactor() : null }));
+    const training = ranksNeeded.reduce((a, k) => a + (k.fee ?? 0), 0);
+    const rankText = (k) => k.row
+      ? `Train ${k.name} (skill cap ${k.cap}) at a ${esc(prof)} trainer: ${money(k.fee)}${repFactor() < 1 ? " after your reputation discount" : ""}${k.row.required_skill ? `, from skill ${k.row.required_skill}` : ""}${k.row.required_level ? `, character level ${k.row.required_level}` : ""}.`
+      : `${k.name} (skill cap ${k.cap}) is not taught by a trainer: it comes from a book or quest.`;
     const where = `${prof} ${from}–${to}, ${levelRuleset()} · ${level.faction}${RULESETS.includes(scope) ? "" : " (pick a ruleset above)"}`;
-    const learnNote = ` · plus ${money(learn)} to learn ${used.length} recipes${unpricedLearn ? ` (${unpricedLearn} patterns not for sale here)` : ""}`;
+    const learnNote = ` · plus ${money(learn)} to learn ${used.length} recipes${unpricedLearn ? ` (${unpricedLearn} patterns not for sale here)` : ""}` +
+      (ranksNeeded.length ? ` and ${money(training)} to train ${ranksNeeded.map(k => k.name).join(", ")}` : "");
     if (opts.mode === "sell") {
       const net = total - back, onAh = steps.reduce((a, st) => a + st.ahCrafts * st.r.ahBack, 0);
       document.getElementById("k-lcost-label").textContent = "Net cost after selling";
@@ -1043,9 +1066,10 @@
     document.getElementById("k-ldisc").textContent = pct(1 - vendorFactor());
     const color = (r, s) => s < r.yellow_skill ? "orange" : s < r.green_skill ? "yellow" : "green";
     const rows = [];
+    const marker = (k) => `<tr><td colspan="6" class="hint" style="padding:8px">${k.name === "Apprentice" ? "First:" : `By ${k.prevCap}:`} ${rankText(k)}</td></tr>`;
+    for (const k of ranksNeeded.filter(k => k.name === "Apprentice")) rows.push(marker(k));
     for (const st of steps) {
-      const rankHere = RANKS.filter(([at]) => at >= st.from && at < st.to && at > from);
-      for (const [at, name] of rankHere) rows.push(`<tr><td colspan="6" class="hint" style="padding:8px">At ${at}: train ${name} at your profession trainer to raise the cap.</td></tr>`);
+      for (const k of ranksNeeded.filter(k => k.name !== "Apprentice" && k.prevCap >= st.from && k.prevCap < st.to)) rows.push(marker(k));
       const r = st.r;
       const made = r.product_item_id != null
         ? itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })
@@ -1056,12 +1080,16 @@
           : `<span class="badge">${color(r, st.from)} → ${color(r, st.to - 1)}</span>`) +
         (st.outside ? ` <span class="badge" title="Nothing the options allow covers these points">only option</span>` : "") +
         (opts.mode === "sell" && st.ahCrafts > 0 ? ` <span class="badge" title="Sell this many on the auction house, the rest to a vendor">sell ${st.ahCrafts} on the AH</span>` : "");
-      rows.push(`<tr><td>${st.from}–${st.to}</td><td>${made} ${badge}</td>
+      const key = `${r.recipe_id}:${st.from}`, open = level.open === key;
+      rows.push(`<tr class="craft" data-key="${esc(key)}" aria-expanded="${open}"><td>${st.from}–${st.to}</td><td>${made} ${badge}</td>
         <td>${src}</td><td class="num">${st.crafts.toLocaleString()}</td><td class="num">${money(r.gross)}</td>
-        <td class="num">${money(st.cost)}</td></tr>`);
+        <td class="num">${money(st.cost)}</td></tr>` +
+        (open ? `<tr class="shop"><td colspan="6" id="step-${esc(key)}"></td></tr>` : ""));
     }
     document.querySelector("#t-route tbody").innerHTML = rows.join("") ||
       `<tr><td colspan="6" class="empty">${level.recipes.length ? "No priced recipe covers this range." : "Loading…"}</td></tr>`;
+    const openStep = steps.find(st => `${st.r.recipe_id}:${st.from}` === level.open);
+    if (openStep) drawStep(openStep, opts); else level.open = null;
 
     // Shopping list: each step's crafts times its reagents, summed by reagent.
     const f = vendorFactor(), need = new Map();
@@ -1079,6 +1107,37 @@
       <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("") +
       (list.length ? `<tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(gross)}</b></td><td></td></tr>
         <tr><td colspan="4">Comes back from what you make (${esc(document.getElementById("l-sell").selectedOptions[0].text.toLowerCase())})</td><td class="num">${money(back)}</td><td></td></tr>` : "");
+  }
+
+  // One route step's materials, like a recipe's shopping list on the Earn tab: the step's
+  // crafts by default, or as many as you set.
+  function drawStep(st, opts) {
+    const key = `${st.r.recipe_id}:${st.from}`;
+    const cell = document.getElementById(`step-${key}`);
+    if (!cell) return;
+    const r = st.r, f = vendorFactor(), n = level.crafts[key] ?? st.crafts;
+    const lines = level.lines.filter(l => l.recipe_id === r.recipe_id).map(l => {
+      const unit = l.buy_at === "Vendor" ? l.vendor_price * f : l.ah_price;
+      return { ...l, unit, need: l.quantity * n, total: unit * l.quantity * n };
+    });
+    const total = lines.reduce((a, x) => a + x.total, 0);
+    const back = opts.mode === "sell" ? (st.crafts ? st.back / st.crafts : 0) * n : r.shownBack * n;
+    cell.innerHTML = `<div class="controls" style="margin-bottom:8px">
+        <label>Crafts <input type="number" id="l-n" min="1" max="5000" value="${n}"></label>
+        <span class="hint" style="margin:0">${esc(r.recipe_name)} · skill ${st.from}–${st.to} · ${st.crafts} expected for this step${r.units_made > 1 ? ` · makes ${Number(r.units_made.toFixed(1))} each` : ""}</span>
+      </div>
+      <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r).long}.</p>
+      <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">Listed here</th></tr></thead><tbody>
+      ${lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
+        <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
+        <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("")}
+      <tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
+      ${back > 0 ? `<tr><td colspan="4">Comes back from what you make</td><td class="num">${money(back)}</td><td></td></tr>` : ""}
+      </tbody></table>`;
+    cell.querySelector("#l-n").addEventListener("change", (ev) => {
+      level.crafts[key] = Math.max(1, Math.min(5000, Math.floor(Number(ev.target.value) || 1)));
+      drawStep(st, opts);
+    });
   }
 
   // ---- farming tab --------------------------------------------------------

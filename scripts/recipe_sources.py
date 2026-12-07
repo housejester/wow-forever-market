@@ -188,6 +188,56 @@ def sources(recipe_skill: pathlib.Path, wago_dir: pathlib.Path, dest: pathlib.Pa
       ) to '{out}' (format parquet)
     """)
     event_items(con, dest)
+    rank_fees(con, dest)
+    return out
+
+
+RANKS = {"Apprentice": (1, 75), "Journeyman": (2, 150), "Expert": (3, 225), "Artisan": (4, 300)}
+PROFESSIONS = ("Alchemy", "Blacksmithing", "Cooking", "Enchanting", "Engineering", "First Aid", "Leatherworking",
+               "Tailoring", "Mining", "Herbalism", "Skinning", "Fishing")
+
+
+def rank_fees(con, dest: pathlib.Path) -> pathlib.Path:
+    """What a trainer charges for each profession rank (Apprentice, Journeyman, Expert,
+    Artisan), the skill and character level it needs, and the cap it raises the skill
+    to. A trainer's row names a teaching spell ("Journeyman Tailor") that teaches the
+    rank spell, whose name is the profession and subtext the rank (Classic Era's
+    SpellName and Spell tables). Ranks no trainer teaches (a book or quest) are absent.
+    con holds the dump's npc_trainer, npc_trainer_template and creature_template."""
+    raw = dest / "cmangos"
+    effect = _get(WAGO_ERA.format(table="SpellEffect"), raw / "era_SpellEffect.csv")
+    names = _get(WAGO_ERA.format(table="SpellName"), raw / "era_SpellName.csv")
+    spells = _get(WAGO_ERA.format(table="Spell"), raw / "era_Spell.csv")
+    out = dest / "profession_ranks.parquet"
+    ranks = ", ".join(f"('{k}', {o}, {cap})" for k, (o, cap) in RANKS.items())
+    profs = ", ".join(f"'{p}'" for p in PROFESSIONS)
+    con.execute(f"""
+      copy (
+        with trains as (
+          select cast(spell as bigint) spell, cast(spellcost as bigint) fee, cast(reqskillvalue as integer) req,
+                 cast(reqlevel as integer) lvl from npc_trainer
+          union all
+          select cast(t.spell as bigint), cast(t.spellcost as bigint), cast(t.reqskillvalue as integer), cast(t.reqlevel as integer)
+          from creature_template c join npc_trainer_template t on cast(t.entry as bigint) = cast(c.TrainerTemplateId as bigint)
+          where cast(c.TrainerTemplateId as bigint) > 0
+        ),
+        r(rank_name, rank_order, max_skill) as (values {ranks})
+        select cast(n.Name_lang as varchar) profession, cast(s.NameSubtext_lang as varchar) rank_name,
+               cast(any_value(r.rank_order) as integer) rank_order, cast(any_value(r.max_skill) as integer) max_skill,
+               cast(min(t.req) as integer) required_skill, cast(max(t.lvl) as integer) required_level,
+               cast(min(t.fee) as bigint) trainer_fee, cast(count(*) as integer) trainer_count
+        from trains t
+        left join read_csv('{effect}', header=true) e on e.SpellID = t.spell and e.Effect = 36
+        join read_csv('{names}', header=true) n on n.ID = coalesce(e.EffectTriggerSpell, t.spell)
+        join read_csv('{spells}', header=true) s on s.ID = coalesce(e.EffectTriggerSpell, t.spell)
+        join r on r.rank_name = s.NameSubtext_lang
+        where n.Name_lang in ({profs})
+        group by 1, 2
+        order by 1, 3
+      ) to '{out}' (format parquet)
+    """)
+    n = con.execute(f"select count(*) from '{out}'").fetchone()[0]
+    print(f"profession ranks: {n} rows")
     return out
 
 

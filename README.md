@@ -116,6 +116,12 @@ is re-run a few times to find them). A recipe with a cooldown (the game's
 `SpellCooldowns`; every transmute shares one, via `SpellCategory`) is made once, at
 the point where one craft is sure of a skill point and saves the most.
 
+The route also lists each rank to train on the way (Apprentice to Artisan) with the
+trainer's fee and the skill and character level it needs (`profession_ranks`, Classic
+Era's trainers from CMaNGOS), less the reputation discount set on the Professions: Earn
+tab, which also applies to trainer recipe fees. Click a step for its materials, for that
+step's crafts or as many as you set.
+
 By default a route uses trainer recipes, patterns vendors sell, and other patterns
 only when one is listed on that house's auction house now. Checked on 2026-12-07
 against goldcap.gg's cheapest Forever Tailoring route at US PvP Horde (438 crafts,
