@@ -538,3 +538,60 @@ source: sales is forever.table('history.sales_estimates') extend {
     order_by: sale_date
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// World events. calendar: every occurrence of the game client's holidays (scripts/events.py)
+// from a year back to three years ahead, in realm time. event_items: what each event's
+// quests ask for, and the reagents of the crafted ones (scripts/recipe_sources.py, from
+// Classic Era's quests in CMaNGOS classic-db): what an event is likely to move.
+// ---------------------------------------------------------------------------------------
+
+#(doc) One row per occurrence of a world event: the Darkmoon Faire (it alternates between
+#(doc) Elwynn Forest and Mulgore, the first Monday of the month for a week), the seasonal
+#(doc) festivals, battleground weekends and the weekly Stranglethorn fishing tournament.
+#(doc) Times are realm time, as the game client gives them.
+source: calendar is forever.table('calendar') extend {
+  dimension:
+    is_active is starts_at <= now and ends_at > now
+    #(doc) Whole days until it starts (0 or less: started)
+    days_until is days(now to starts_at)
+    #(doc) The weekly fishing tournament and battleground weekends: frequent, rarely market-moving
+    is_routine is event_name ~ r'^(Stranglethorn|Call to Arms)'
+
+  #(doc) Events on now or starting in the next 60 days, soonest first, routine ones left out
+  view: upcoming is {
+    where: ends_at > now and starts_at < now + 60 days and not is_routine
+    group_by: holiday_id, event_name, location, starts_at, ends_at, is_active, days_until
+    order_by: starts_at
+  }
+
+  #(doc) Event starts as chart markers, in the same shape as events -> timeline
+  view: markers is {
+    where: not is_routine
+    group_by: event_date is starts_at.day, kind is 'world event', title is event_name, url is concat('', '')
+    order_by: event_date desc
+  }
+}
+
+#(doc) What a world event's quests ask for (role 'turn-in'), and the reagents of the ones
+#(doc) someone crafts (role 'reagent', via_item_id the turn-in it makes): the items an
+#(doc) event is likely to move. Join on holiday_id to calendar for when.
+source: event_items is forever.table('event_items') extend {
+  join_one: items with item_id
+  join_one: via is items on via.item_id = via_item_id
+  join_many: market is latest on market.item_id = item_id
+
+  measure:
+    #(doc) This item's 10th-percentile price now; refine with where: market.scope = 'Normal' or market.house_id = 114
+    price_now is market.p10_gold.avg()
+    #(doc) Units listed now in the houses or scope refined to
+    listed_now is market.quantity.sum()
+
+  #(doc) The items an event moves with their price and supply now. Refine with
+  #(doc) where: holiday_id = 264 and market.house_id = 114 (one house) or market.scope = 'Normal'.
+  view: demand is {
+    group_by: holiday_id, role, item_id, items.name, items.quality, via_name is via.name, quest
+    aggregate: qty is qty.max(), price_now, listed_now
+    order_by: role desc, quest
+  }
+}

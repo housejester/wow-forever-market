@@ -109,6 +109,12 @@
       <div class="card kpi span-4"><div class="label">Items listed today</div><div class="value" id="k-items">–</div><div class="note">across all 12 live US auction houses</div></div>
       <div class="card kpi span-4"><div class="label">Gold value listed</div><div class="value" id="k-listed">–</div><div class="note">quantity × median price, all houses</div></div>
       <div class="card kpi span-4"><div class="label">Gold traded per day</div><div class="value" id="k-traded">–</div><div class="note">sold per day × average sale price, all rulesets (TradeSkillMaster)</div></div>
+      <div class="card span-12">
+        <h2>World events</h2>
+        <p class="hint">On now and in the next 60 days, from the game client's own calendar (realm time). Pick one for what its quests ask for, and what crafting those takes: the items it is likely to move, at <span id="ev-scope">all rulesets'</span> prices now.</p>
+        <div class="scroll"><table id="t-events"><tbody></tbody></table></div>
+        <div id="ev-detail"></div>
+      </div>
 
       <div class="card span-8">
         <h2>Gold listed by item class</h2>
@@ -557,6 +563,63 @@
     document.querySelector("#t-horde tbody").innerHTML = gapRows([...horde].sort((x, y) => x.horde_premium - y.horde_premium), "horde_price", "alliance_price");
   }
 
+  // ---- world events -------------------------------------------------------
+  // calendar -> upcoming lists what is on and coming; event_items -> demand gives what an
+  // event's quests ask for (turn-ins) and the reagents of the crafted ones, priced in the
+  // current scope; snapshots gives each one's change over the last week.
+  const evState = { list: [], open: null };
+  const evDay = (s) => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  async function loadEvents() {
+    try {
+      evState.list = await run("calendar", "upcoming");
+      if (evState.open == null) evState.open = evState.list.find(e => e.is_active)?.holiday_id ?? null;
+      drawEvents();
+    } catch (e) { showError("World events", e); }
+  }
+  function drawEvents() {
+    document.getElementById("ev-scope").textContent = scope === "All rulesets" ? "all rulesets'" : `${scope}'s`;
+    document.querySelector("#t-events tbody").innerHTML = evState.list.map(e => `
+      <tr class="craft" data-hid="${Number(e.holiday_id)}" aria-expanded="${evState.open === e.holiday_id}">
+        <td><b>${esc(e.event_name)}</b></td>
+        <td>${evDay(e.starts_at)} – ${evDay(e.ends_at)}</td>
+        <td>${e.is_active ? '<span class="badge">on now</span>' : `in ${Math.max(1, e.days_until)} day${e.days_until === 1 ? "" : "s"}`}</td></tr>`).join("")
+      || `<tr><td class="empty">No events in the next 60 days.</td></tr>`;
+    drawEventDetail();
+  }
+  async function drawEventDetail() {
+    const box = document.getElementById("ev-detail");
+    const ev = evState.list.find(e => e.holiday_id === evState.open);
+    if (!ev) { box.innerHTML = ""; return; }
+    box.innerHTML = `<p class="hint">Loading what ${esc(ev.event_name)} moves…</p>`;
+    try {
+      const rows = await run("event_items", `demand + { where: holiday_id = ${Number(ev.holiday_id)} and market.scope = '${scope}' }`);
+      if (evState.open !== ev.holiday_id) return;
+      if (!rows.length) { box.innerHTML = `<p class="hint">Nothing on the auction house that ${esc(ev.event_name)}'s quests ask for.</p>`; return; }
+      const ids = [...new Set(rows.map(r => Number(r.item_id)))];
+      const moves = await run("snapshots", `{ where: scope = '${scope}' and item_id = ${ids.join(" | ")}; group_by: item_id; aggregate: price_now, price_7d_ago, change_7d }`);
+      const byId = new Map(moves.map(m => [m.item_id, m]));
+      const seen = new Set();
+      const out = rows.filter(r => r.price_now != null || r.listed_now != null).filter(r => {
+        const k = `${r.item_id}:${r.via_name ?? ""}`; if (seen.has(k)) return false; seen.add(k); return true;
+      });
+      box.innerHTML = `<div class="scroll"><table><thead><tr><th>Item</th><th>Why</th><th class="num">Asked for</th><th class="num">Price now</th><th class="num">7 days ago</th><th class="num">Change</th><th class="num">Listed</th></tr></thead><tbody>
+        ${out.map(r => { const m = byId.get(r.item_id) ?? {}; return `<tr>
+          <td>${itemLink({ item_id: r.item_id, name: r.name, quality: r.quality })}</td>
+          <td>${r.role === "turn-in" ? `turn in: ${esc(r.quest)}` : `crafts ${esc(r.via_name)} (${esc(r.quest)})`}</td>
+          <td class="num">${r.qty}</td><td class="num">${money(r.price_now)}</td><td class="num">${money(m.price_7d_ago)}</td>
+          <td class="num">${m.change_7d == null ? "–" : signedPct(m.change_7d)}</td><td class="num">${r.listed_now == null ? "–" : Number(r.listed_now).toLocaleString()}</td></tr>`; }).join("")}
+        </tbody></table></div>
+        <p class="hint" style="margin:8px 0 0">From Classic Era's quests (CMaNGOS classic-db): Forever may have changed some. Items not on the auction house are left out.</p>`;
+    } catch (e) { box.innerHTML = ""; showError("World events", e); }
+  }
+  document.getElementById("t-events").addEventListener("click", (ev) => {
+    const tr = ev.target.closest("tr[data-hid]");
+    if (!tr || ev.target.closest("a.item")) return;
+    const id = Number(tr.dataset.hid);
+    evState.open = evState.open === id ? null : id;
+    drawEvents();
+  });
+
   // ---- crafting tab -------------------------------------------------------
   // Rows come from craft -> opportunities: one per recipe per house, cost split into what
   // is bought on the auction house and what is bought from a vendor. The vendor discount
@@ -969,6 +1032,7 @@
     if (![...RULESETS, "All rulesets"].includes(ev.target.value)) return;
     scope = ev.target.value;
     loadMarket();
+    drawEvents();
     if (loaded.factions) refreshFactions();
     if (loaded.crafting) refreshCrafting();
     if (loaded.leveling) refreshLeveling();
@@ -978,8 +1042,10 @@
   // ---- boot ---------------------------------------------------------------
   (async () => {
     try {
-      const [[fresh], covRows, evs] = await Promise.all([run("latest", "freshness"), run("snapshots", "coverage"), run("events", "timeline")]);
-      events = evs;
+      const [[fresh], covRows, evs, cal] = await Promise.all([run("latest", "freshness"), run("snapshots", "coverage"), run("events", "timeline"),
+        run("calendar", "markers").catch(() => [])]);
+      events = [...evs, ...cal];
+      loadEvents();
       const cov = covRows.find(r => r.scope === "All rulesets");
       if (fresh) {
         const when = new Date(fresh.snapshot_time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

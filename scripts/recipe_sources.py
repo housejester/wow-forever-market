@@ -15,6 +15,13 @@ trainer's required skill moves as far as the recipe's yellow skill moved between
 Classic Era's SkillLineAbility and Forever's. Recipes new in Forever are not in
 the dump: their source is 'unknown' unless an item teaches them.
 
+It also reads what each world event's quests ask for (event_items.parquet): the
+quests an event lists (game_event_quest) and those its NPCs take (game_event_creature
+-> creature -> creature_involvedrelation), with each quest's required items
+(quest_template), and, for a required item someone crafts, that recipe's reagents
+(the event moves them too). Events map to the client's holiday ids; the Faire's two
+locations have their own ids in the dump and are matched by name.
+
 sources(recipe_skill, dest) writes recipe_sources.parquet, one row per recipe id:
   trainer_fee, trainer_skill   cheapest fee (copper) and lowest required skill, moved
   trainer_count                trainers that teach it
@@ -33,7 +40,11 @@ import duckdb
 CLASSIC_DB_SHA = "8f2c469940ebb0834b14a0577e9ba3c06909914f"   # update by hand
 CLASSIC_DB_URL = f"https://raw.githubusercontent.com/cmangos/classic-db/{CLASSIC_DB_SHA}/Full_DB/ClassicDB_1_12_1_z2815.sql.gz"
 WAGO_ERA = "https://wago.tools/db2/{table}/csv?product=wow_classic_era"
-TABLES = ("npc_trainer", "npc_trainer_template", "npc_vendor", "npc_vendor_template", "creature_template")
+TABLES = ("npc_trainer", "npc_trainer_template", "npc_vendor", "npc_vendor_template", "creature_template",
+          "game_event", "game_event_creature", "game_event_quest", "creature", "creature_involvedrelation", "quest_template")
+# Columns kept from the wide tables (the rest are never read).
+KEEP = {"creature": ["guid", "id"],
+        "quest_template": ["entry", "Title"] + [f"ReqItemId{i}" for i in range(1, 5)] + [f"ReqItemCount{i}" for i in range(1, 5)]}
 
 
 def _get(url: str, dest: pathlib.Path) -> pathlib.Path:
@@ -106,6 +117,8 @@ def sources(recipe_skill: pathlib.Path, wago_dir: pathlib.Path, dest: pathlib.Pa
     era_sla = _get(WAGO_ERA.format(table="SkillLineAbility"), raw / "era_SkillLineAbility.csv")
     con = duckdb.connect()
     for t, rows in dump.items():
+        if t in KEEP:
+            rows = [{k: r.get(k) for k in KEEP[t]} for r in rows]
         tmp = raw / f"{t}.json"
         tmp.write_text(json.dumps(rows))
         con.execute(f"create table {t} as select * from read_json_auto('{tmp}', maximum_object_size=1000000000)")
@@ -166,4 +179,51 @@ def sources(recipe_skill: pathlib.Path, wago_dir: pathlib.Path, dest: pathlib.Pa
         left join vendor v using (recipe_id)
       ) to '{out}' (format parquet)
     """)
+    event_items(con, dest)
+    return out
+
+
+def event_items(con, dest: pathlib.Path) -> pathlib.Path:
+    """What each world event's quests ask for, and the reagents of the crafted ones.
+    con holds the dump's tables; dest holds recipes.parquet and recipe_reagents.parquet."""
+    out = dest / "event_items.parquet"
+    con.execute(f"""
+      copy (
+        with ev as (
+          select cast(entry as int) event,
+                 case when description like 'Darkmoon Faire (Elwynn%' then 263
+                      when description like 'Darkmoon Faire (Mulgore%' then 264
+                      else cast(holiday as int) end as holiday_id
+          from game_event
+        ),
+        eq as (
+          select cast(event as int) event, cast(quest as bigint) quest from game_event_quest
+          union
+          select cast(g.event as int), cast(r.quest as bigint) from game_event_creature g
+          join creature c on cast(c.guid as bigint) = cast(g.guid as bigint)
+          join creature_involvedrelation r on cast(r.id as bigint) = cast(c.id as bigint)
+          where cast(g.event as int) > 0
+        ),
+        req as (
+          select cast(entry as bigint) quest, Title title,
+                 unnest([ReqItemId1, ReqItemId2, ReqItemId3, ReqItemId4]) item,
+                 unnest([ReqItemCount1, ReqItemCount2, ReqItemCount3, ReqItemCount4]) n
+          from quest_template
+        ),
+        turn_in as (
+          select distinct ev.holiday_id, req.title as quest, cast(req.item as bigint) item_id, cast(req.n as integer) qty
+          from eq join ev using (event) join req using (quest)
+          where ev.holiday_id > 0 and cast(req.item as bigint) > 0
+        )
+        select holiday_id, quest, item_id, qty, 'turn-in' as role, cast(null as bigint) as via_item_id from turn_in
+        union all
+        select distinct t.holiday_id, t.quest, rr.reagent_item_id, cast(ceil(rr.quantity * t.qty / coalesce(r.quantity_made, 1)) as integer),
+               'reagent', t.item_id
+        from turn_in t
+        join '{dest / 'recipes.parquet'}' r on r.product_item_id = t.item_id
+        join '{dest / 'recipe_reagents.parquet'}' rr using (recipe_id)
+      ) to '{out}' (format parquet)
+    """)
+    n, h = con.execute(f"select count(*), count(distinct holiday_id) from '{out}'").fetchone()
+    print(f"event items: {n} rows for {h} events")
     return out

@@ -17,7 +17,9 @@ scripts/bnet.py             the Blizzard snapshot and item details
 scripts/collect.py          the day's TradeSkillMaster files
 scripts/recipes.py          every profession's recipes and reagents, and the game build they are from
 scripts/vendor_prices.py    vendor_reagents.csv to item ids and vendor prices
-scripts/recipe_sources.py   who trains each recipe or sells its pattern, from CMaNGOS classic-db
+scripts/recipe_sources.py   who trains each recipe or sells its pattern, and what events' quests ask for (CMaNGOS)
+scripts/events.py           the world event calendar, from the game client
+scripts/sales.py            sales estimated from listings that disappear between snapshots
 scripts/credible.py         a small client for Credible's table and load API
 scripts/backfill.py         one-time Forever AH backfill of daily history (Nov 23-29, 2026)
 scripts/migrate_history.py  one-time move of the pre-hourly history into the keyed tables
@@ -135,6 +137,22 @@ from one call (it is in the links of `/data/wow/profession/index`) and re-fetche
 the catalog, a few thousand calls, five wago.tools tables and the classic-db dump,
 only when it differs
 from the loaded build.
+
+## World events
+
+The World events card on the Market tab lists what is on and what is coming in the
+next 60 days, and for each event the items its quests ask for, and the reagents of
+the crafted ones, at the current scope's prices with their change over the week.
+Event starts are marked on the item charts.
+
+- `calendar` comes from the game client's own calendar (`Holidays`, `HolidayNames`,
+  `HolidayDescriptions` on wago.tools; `scripts/events.py`), rebuilt daily: every
+  occurrence from a year back to three ahead, in realm time. The Darkmoon Faire
+  alternates between Elwynn Forest and Mulgore on the first Monday of the month.
+- `event_items` comes from Classic Era's quests in the CMaNGOS classic-db dump
+  (`scripts/recipe_sources.py`): the quests each event lists or its NPCs take, their
+  required items, and the reagents of the ones a recipe makes. Forever may have
+  changed some; it refreshes with the recipes after a patch.
 
 ## Scheduler
 

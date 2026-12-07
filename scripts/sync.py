@@ -25,7 +25,9 @@ or --daily), also
      history.tsm_realm             appended (keyed by snapshot_date, ruleset, faction, item_id)
   5. retries items Blizzard could not find, and reloads houses and events from the repo
   6. re-fetches the recipe catalog when Blizzard's static data changed build (one call
-     to check; a few thousand only after a patch)
+     to check; a few thousand only after a patch), with what each world event's
+     quests ask for (event_items)
+  7. rebuilds the world event calendar from the game client's (calendar)
 
 Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
 staging). Auth: CRED_TOKEN (a group access token), else `cred token`.
@@ -43,6 +45,7 @@ import duckdb
 
 import bnet
 import collect
+import events
 import recipes
 import sales
 import vendor_prices
@@ -149,7 +152,7 @@ def refresh_recipes(cred: Credible, region: str, out: pathlib.Path, force: bool 
                     where house_id between 1 and 999) h
       ) to '{lines}' (format parquet)
     """)
-    for name in ("recipes", "recipe_reagents", "vendor_reagents", "craft_lines"):
+    for name in ("recipes", "recipe_reagents", "vendor_reagents", "craft_lines", "event_items"):
         replace(cred, name, rdir / f"{name}.parquet")
 
 
@@ -211,6 +214,7 @@ def main() -> None:
         replace(cred, "houses", out / "houses.parquet")
         replace(cred, "events", out / "events.parquet")
         refresh_recipes(cred, args.region, out)
+        replace(cred, "calendar", events.calendar(out / "calendar.parquet", at.date()))
     print(f"sync {at:%Y-%m-%d %H:00} UTC done{' (with daily steps)' if daily else ''}")
 
 
