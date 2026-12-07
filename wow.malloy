@@ -292,3 +292,132 @@ source: tsm_realm is forever.table('history.tsm_realm') extend {
     order_by: snapshot_date
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// Crafting: what each recipe costs to make and what its product sells for, per house.
+//
+// Tables (scripts/sync.py reloads them when Blizzard's static data changes build):
+//   recipes          one row per recipe: profession, skill tier, product and quantity made
+//   recipe_reagents  one row per reagent of a recipe
+//   vendor_reagents  reagents a vendor sells, at the vendor's unit price (vendor_reagents.csv)
+//   craft_lines      recipe_reagents once per auction house, so a reagent's price is
+//                    looked up in the house the recipe is crafted in
+//
+// Prices are the house's 10th-percentile unit price now (latest_market), for buying the
+// reagents and for selling the product. A reagent a vendor sells costs the vendor's price
+// when that is no more than the auction house's. Selling pays the auction house cut: 5% in
+// the faction houses, 15% in Blackwater (the neutral house).
+//
+// Vendor discounts (Bartering, reputation) apply to vendor_cost only, and the data app
+// applies them in the page. Vendor-or-auction is chosen at the full vendor price, so with a
+// discount a reagent listed just under the vendor's price stays on the auction house side:
+// the discounted profit can be a little low, never high.
+// ---------------------------------------------------------------------------------------
+
+source: recipes is forever.table('recipes') extend {
+  primary_key: recipe_id
+  dimension:
+    #(doc) A recipe with a cooldown of a day or more (transmutes, Mooncloth, salt, cured hide):
+    #(doc) its profit is per cooldown, not per craft you can repeat
+    has_cooldown is recipe_name ~ r'^Transmute:' or recipe_name = 'Mooncloth'
+      or recipe_name = 'Refined Deeprock Salt' or recipe_name = 'Cured Rugged Hide'
+}
+
+source: vendor_reagents is forever.table('vendor_reagents') extend {
+  primary_key: item_id
+}
+
+#(doc) One row per recipe reagent per auction house. Group by recipe_id and house_id for a
+#(doc) recipe's cost and profit in that house.
+source: craft is forever.table('craft_lines') extend {
+  join_one: recipes with recipe_id
+  join_one: houses with house_id
+  join_one: vendor is vendor_reagents with reagent_item_id
+  join_one: reagent_market is latest on reagent_market.house_id = house_id and reagent_market.item_id = reagent_item_id
+  join_one: product_market is latest on product_market.house_id = house_id and product_market.item_id = recipes.product_item_id
+  join_one: product is items on product.item_id = recipes.product_item_id
+  join_one: product_sales is tsm on product_sales.item_id = recipes.product_item_id
+
+  dimension:
+    #(doc) "Normal · Alliance": the house's ruleset and faction
+    house_name is concat(houses.ruleset, ' · ', houses.faction)
+    #(doc) The reagent's 10th-percentile unit price in this house now, copper
+    ah_unit is reagent_market.p10_unit
+    #(doc) The vendor's unit price, copper; null when no vendor sells it
+    vendor_unit is vendor.vendor_unit_price
+    #(doc) Buy this reagent from the vendor: a vendor sells it for no more than the auction house
+    buy_from_vendor is vendor_unit is not null and (ah_unit is null or vendor_unit <= ah_unit)
+    #(doc) No price anywhere: not listed in this house and no vendor sells it
+    unpriced is not buy_from_vendor and ah_unit is null
+    line_ah_gold is quantity * ah_unit / 10000
+    line_vendor_gold is quantity * vendor_unit / 10000
+    #(doc) The auction house's cut of a sale: 15% in Blackwater, 5% in a faction house
+    ah_cut is pick 0.15 when houses.faction = 'Blackwater' else 0.05
+
+  measure:
+    reagent_count is count()
+    #(doc) Reagents with no price in this house: the recipe's cost is unknown
+    unpriced_reagents is count() { where: unpriced }
+    #(doc) Gold for the reagents bought on the auction house, one craft
+    ah_cost is line_ah_gold.sum() { where: not buy_from_vendor }
+    #(doc) Gold for the reagents bought from a vendor, one craft, before vendor discounts
+    vendor_cost is line_vendor_gold.sum() { where: buy_from_vendor }
+    #(doc) Gold for every reagent of one craft, before vendor discounts
+    craft_cost is ifnull(ah_cost, 0) + ifnull(vendor_cost, 0)
+    #(doc) Units one craft makes (an average for recipes that make a range)
+    units_made is recipes.quantity_made.max()
+    #(doc) The product's 10th-percentile unit price in this house now, gold
+    product_price is product_market.p10_unit.max() / 10000
+    #(doc) Units of the product listed in this house now
+    product_listed is product_market.quantity.max()
+    #(doc) Gold one craft sells for after the auction house cut
+    sale_value is product_price * units_made * (1 - ah_cut.max())
+    #(doc) Gold one craft earns on the auction house, before vendor discounts
+    profit is sale_value - craft_cost
+    #(doc) Profit over cost
+    roi is profit / nullif(craft_cost, 0)
+    #(doc) Gold one craft's product sells to a vendor for
+    vendor_value is product.vendor_sell_price.max() * units_made / 10000
+    #(doc) Units of the product sold per day across the region (TradeSkillMaster users' sales)
+    sold_per_day is product_sales.sold_per_day.max()
+    #(doc) Share of the product's listings that sell (TradeSkillMaster)
+    sale_rate is product_sales.sale_rate.max()
+
+  #(doc) Every recipe whose reagents and product all have a price in the house, with its
+  #(doc) cost, sale value and profit for one craft. Refine with where: houses.ruleset = 'Normal'
+  #(doc) and houses.faction = 'Horde', or recipes.profession = 'Tailoring'.
+  view: opportunities is {
+    where: recipes.product_item_id is not null
+    group_by:
+      house_id, house_name, houses.ruleset, houses.faction
+      recipe_id, recipes.recipe_name, recipes.profession, recipes.skill_tier, recipes.has_cooldown
+      product_item_id is recipes.product_item_id, product_name is recipes.product_name
+      product_quality is product.quality
+    aggregate:
+      units_made, reagent_count, ah_cost, vendor_cost, craft_cost
+      product_price, sale_value, profit, roi, product_listed, sold_per_day, sale_rate, vendor_value
+    having: unpriced_reagents = 0 and product_price > 0
+    order_by: profit desc
+    limit: 50000
+  }
+
+  #(doc) The most profitable crafts now without a cooldown, products that sell at least once a
+  #(doc) day in the region
+  view: top_crafts is opportunities + {
+    where: not recipes.has_cooldown
+    having: sold_per_day >= 1 and profit > 0
+    limit: 25
+  }
+
+  #(doc) One recipe's reagents in one house: where to buy each and what it costs.
+  #(doc) Refine with where: recipe_id = N and house_id = H
+  view: shopping_list is {
+    group_by:
+      reagent_item_id, reagent_name, quantity
+      buy_at is pick 'Vendor' when buy_from_vendor pick 'Auction house' when ah_unit is not null else 'No price'
+      ah_price is ah_unit / 10000
+      vendor_price is vendor_unit / 10000
+      listed is reagent_market.quantity
+    order_by: quantity desc
+  }
+}

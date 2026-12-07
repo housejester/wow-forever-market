@@ -70,6 +70,15 @@
   .empty { color: var(--muted); padding: 24px 0; text-align: center; }
   footer { color: var(--muted); font-size: 12px; padding-bottom: 32px; }
   footer a { color: inherit; }
+  .controls input[type=number] { font: inherit; width: 64px; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--card); color: var(--ink); }
+  tr.craft { cursor: pointer; }
+  tr.craft:hover td { background: var(--accent-soft); }
+  tr.craft[aria-expanded="true"] td { border-bottom-color: transparent; }
+  tr.shop > td { background: var(--bg); padding: 10px 12px 14px; white-space: normal; }
+  tr.shop table { background: var(--card); border-radius: 8px; }
+  .badge { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--line);
+           border-radius: 999px; padding: 0 7px; margin-left: 6px; font-weight: 400; }
   .err { background: #fdecea; color: #8a1c13; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
 </style>
 </head>
@@ -87,6 +96,7 @@
     <button role="tab" aria-selected="true" data-tab="market">Market</button>
     <button role="tab" aria-selected="false" data-tab="item">Item lookup</button>
     <button role="tab" aria-selected="false" data-tab="factions">Alliance vs Horde</button>
+    <button role="tab" aria-selected="false" data-tab="crafting">Crafting</button>
   </nav>
 </header>
 
@@ -167,6 +177,35 @@
       </div>
     </div>
   </section>
+
+  <section id="tab-crafting" hidden>
+    <div class="controls">
+      <label>Faction <span class="chips" id="c-faction">
+        <button aria-pressed="true" data-v="Alliance">Alliance</button><button aria-pressed="false" data-v="Horde">Horde</button><button aria-pressed="false" data-v="Blackwater">Blackwater</button></span></label>
+      <label>Profession <select id="c-prof"><option value="">All professions</option></select></label>
+      <label>Sells at least <select id="c-demand"><option value="0">any</option><option value="1" selected>1 a day</option><option value="5">5 a day</option><option value="20">20 a day</option></select></label>
+      <label><input type="checkbox" id="c-cooldown"> Include cooldown recipes</label>
+      <label>Rank by <span class="chips" id="c-rank">
+        <button aria-pressed="true" data-v="profit">Profit</button><button aria-pressed="false" data-v="roi">Return</button><button aria-pressed="false" data-v="daily">Profit × sales</button></span></label>
+    </div>
+    <div class="grid">
+      <div class="card span-8">
+        <h2>Vendor discounts</h2>
+        <p class="hint">Applied to reagents bought from a vendor (thread, dye, vials, flux, spices), multiplied together. Saved in this browser.</p>
+        <div class="controls" style="margin:0">
+          <label>Bartering (Legacy Points) <select id="c-barter"><option value="0">None</option><option value="0.05">1 point · 5%</option><option value="0.10">2 points · 10%</option></select></label>
+          <label>Reputation <select id="c-rep"><option value="0">Neutral or none</option><option value="0.05">Friendly · 5%</option><option value="0.10">Honored · 10%</option><option value="0.15">Revered · 15%</option><option value="0.20">Exalted · 20%</option></select></label>
+        </div>
+      </div>
+      <div class="card kpi span-4"><div class="label">Profitable crafts</div><div class="value" id="k-crafts">–</div><div class="note" id="k-crafts-n">with the filters above</div></div>
+      <div class="card span-12">
+        <h2>What to craft now</h2>
+        <p class="hint" id="c-hint">Reagents at each house's 10th-percentile price now, or the vendor's price when that is lower. The product sells at its 10th-percentile price, less the auction house cut (5%, or 15% in Blackwater). Sales per day are TradeSkillMaster's, across the region. Click a row for its shopping list.</p>
+        <div class="scroll"><table id="t-crafts"><thead></thead><tbody></tbody></table></div>
+        <p class="hint" id="c-more" style="margin:8px 0 0"></p>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer>
@@ -212,7 +251,7 @@
   function showTab(tab) {
     for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
     for (const s of document.querySelectorAll("main section")) s.hidden = s.id !== `tab-${tab}`;
-    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions }[tab])?.(); }
+    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions, crafting: loadCrafting }[tab])?.(); }
   }
   document.querySelector("nav").addEventListener("click", (ev) => { const t = ev.target?.dataset?.tab; if (t) showTab(t); });
   document.addEventListener("click", (ev) => {
@@ -482,11 +521,146 @@
     document.querySelector("#t-horde tbody").innerHTML = gapRows([...horde].sort((x, y) => x.horde_premium - y.horde_premium), "horde_price", "alliance_price");
   }
 
+  // ---- crafting tab -------------------------------------------------------
+  // Rows come from craft -> opportunities: one per recipe per house, cost split into what
+  // is bought on the auction house and what is bought from a vendor. The vendor discount
+  // is applied here, to vendor_cost only.
+  const FACTIONS = ["Alliance", "Horde", "Blackwater"];
+  const store = {
+    get(k, d) { try { return localStorage.getItem(`craft.${k}`) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(`craft.${k}`, v); } catch { /* private window */ } },
+  };
+  const craft = { faction: store.get("faction", "Alliance"), rank: "profit", rows: [], open: null, crafts: 1 };
+  if (!FACTIONS.includes(craft.faction)) craft.faction = "Alliance";
+  const vendorFactor = () => (1 - Number(document.getElementById("c-barter").value)) * (1 - Number(document.getElementById("c-rep").value));
+  const withDiscount = (r) => {
+    const cost = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * vendorFactor();
+    const profit = r.sale_value - cost;
+    return { ...r, cost, profit, ret: cost > 0 ? profit / cost : null, daily: profit * (r.sold_per_day ?? 0) };
+  };
+  const setChips = (id, v) => { for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute("aria-pressed", String(b.dataset.v === v)); };
+
+  async function loadCrafting() {
+    for (const id of ["c-barter", "c-rep"]) {
+      const sel = document.getElementById(id);
+      const saved = store.get(id, "0");
+      if ([...sel.options].some(o => o.value === saved)) sel.value = saved;
+      sel.addEventListener("change", () => { store.set(id, sel.value); drawCrafts(); });
+    }
+    setChips("c-faction", craft.faction);
+    document.getElementById("c-faction").addEventListener("click", (ev) => {
+      const v = ev.target?.dataset?.v;
+      if (!FACTIONS.includes(v) || v === craft.faction) return;
+      craft.faction = v; store.set("faction", v); setChips("c-faction", v); refreshCrafting();
+    });
+    document.getElementById("c-rank").addEventListener("click", (ev) => {
+      const v = ev.target?.dataset?.v;
+      if (!["profit", "roi", "daily"].includes(v)) return;
+      craft.rank = v; setChips("c-rank", v); drawCrafts();
+    });
+    for (const id of ["c-prof", "c-demand", "c-cooldown"]) document.getElementById(id).addEventListener("change", drawCrafts);
+    document.querySelector("#t-crafts tbody").addEventListener("click", (ev) => {
+      if (ev.target.closest("a.item, input")) return;
+      const tr = ev.target.closest("tr.craft");
+      if (!tr) return;
+      const key = tr.dataset.key;
+      craft.open = craft.open === key ? null : key;
+      drawCrafts();
+    });
+    await refreshCrafting();
+  }
+
+  async function refreshCrafting() {
+    const where = [`houses.faction = '${craft.faction}'`];
+    if (RULESETS.includes(scope)) where.push(`houses.ruleset = '${scope}'`);
+    try {
+      craft.rows = await run("craft", `opportunities + { where: ${where.join(" and ")} }`);
+      craft.open = null;
+      const sel = document.getElementById("c-prof"), keep = sel.value;
+      const profs = [...new Set(craft.rows.map(r => r.profession))].sort();
+      sel.innerHTML = `<option value="">All professions</option>` + profs.map(p => `<option>${esc(p)}</option>`).join("");
+      if (profs.includes(keep)) sel.value = keep;
+      drawCrafts();
+    } catch (e) { showError("Crafting", e); }
+  }
+
+  function drawCrafts() {
+    const prof = document.getElementById("c-prof").value;
+    const minSold = Number(document.getElementById("c-demand").value);
+    const cooldowns = document.getElementById("c-cooldown").checked;
+    const allHouses = !RULESETS.includes(scope);
+    const key = (r) => ({ profit: r.profit, roi: r.ret ?? -Infinity, daily: r.daily }[craft.rank]);
+    const rows = craft.rows.map(withDiscount)
+      .filter(r => r.profit > 0 && (!prof || r.profession === prof) && (r.sold_per_day ?? 0) >= minSold && (cooldowns || !r.has_cooldown))
+      .sort((a, b) => key(b) - key(a));
+    const best = rows[0];
+    document.getElementById("k-crafts").textContent = rows.length.toLocaleString();
+    document.getElementById("k-crafts-n").textContent = best ? `best: ${best.product_name}, ${money(best.profit)} a craft` : "with the filters above";
+    document.querySelector("#t-crafts thead").innerHTML = `<tr><th>Makes</th><th>Profession</th>${allHouses ? "<th>Ruleset</th>" : ""}
+      <th class="num">Cost</th><th class="num">Sells for</th><th class="num">Profit</th><th class="num">Return</th><th class="num">Sold / day</th><th class="num">Listed</th></tr>`;
+    const cols = allHouses ? 9 : 8;
+    const shown = rows.slice(0, 100);
+    document.querySelector("#t-crafts tbody").innerHTML = shown.map(r => {
+      const k = `${r.recipe_id}:${r.house_id}`, open = craft.open === k;
+      const made = r.units_made > 1 ? ` <span class="badge">×${Number(r.units_made.toFixed(1))}</span>` : "";
+      const cd = r.has_cooldown ? `<span class="badge">cooldown</span>` : "";
+      return `<tr class="craft" data-key="${esc(k)}" aria-expanded="${open}">
+        <td>${itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })}${made}${cd}</td>
+        <td>${esc(r.profession)}</td>${allHouses ? `<td>${esc(r.ruleset)}</td>` : ""}
+        <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}</td>
+        <td class="num up">${money(r.profit)}</td><td class="num">${pct(r.ret)}</td>
+        <td class="num">${r.sold_per_day == null ? "–" : r.sold_per_day.toFixed(r.sold_per_day < 10 ? 1 : 0)}</td>
+        <td class="num">${(r.product_listed ?? 0).toLocaleString()}</td></tr>` +
+        (open ? `<tr class="shop"><td colspan="${cols}" id="shop-${esc(k)}"><p class="hint">Loading the shopping list…</p></td></tr>` : "");
+    }).join("") || `<tr><td colspan="${cols}" class="empty">No profitable crafts with these filters.</td></tr>`;
+    document.getElementById("c-more").textContent = rows.length > 100 ? `Showing the top 100 of ${rows.length.toLocaleString()}.` : "";
+    if (craft.open) {
+      const r = rows.find(x => `${x.recipe_id}:${x.house_id}` === craft.open);
+      if (r) drawShopping(r); else craft.open = null;
+    }
+  }
+
+  const shoppingCache = new Map();
+  async function drawShopping(r) {
+    const k = `${r.recipe_id}:${r.house_id}`;
+    const cell = document.getElementById(`shop-${k}`);
+    try {
+      if (!shoppingCache.has(k)) {
+        shoppingCache.set(k, await run("craft", `shopping_list + { where: recipe_id = ${Number(r.recipe_id)} and house_id = ${Number(r.house_id)} }`));
+      }
+      if (craft.open !== k || !cell.isConnected) return;
+      const f = vendorFactor(), n = craft.crafts;
+      const lines = shoppingCache.get(k).map(x => {
+        const unit = x.buy_at === "Vendor" ? x.vendor_price * f : x.ah_price;
+        return { ...x, unit, need: x.quantity * n, total: unit * x.quantity * n };
+      });
+      const total = lines.reduce((s, x) => s + x.total, 0);
+      cell.innerHTML = `<div class="controls" style="margin-bottom:8px">
+          <label>Crafts <input type="number" id="c-n" min="1" max="1000" value="${n}"></label>
+          <span class="hint" style="margin:0">${esc(r.recipe_name)} · ${esc(r.house_name)}${r.units_made > 1 ? ` · makes ${Number(r.units_made.toFixed(1))} each` : ""}</span>
+        </div>
+        <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">Listed here</th></tr></thead><tbody>
+        ${lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
+          <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
+          <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("")}
+        <tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
+        <tr><td colspan="4">Sells for, after the cut</td><td class="num">${money(r.sale_value * n)}</td><td></td></tr>
+        <tr><td colspan="4"><b>Profit</b></td><td class="num up"><b>${money(r.sale_value * n - total)}</b></td><td></td></tr>
+        </tbody></table>
+        <p class="hint" style="margin:8px 0 0">${(r.product_listed ?? 0).toLocaleString()} already listed here; about ${r.sold_per_day == null ? "–" : r.sold_per_day.toFixed(1)} sell a day across the region. Prices are each house's 10th percentile, so a big order climbs past it.</p>`;
+      cell.querySelector("#c-n").addEventListener("change", (ev) => {
+        const v = Math.max(1, Math.min(1000, Math.floor(Number(ev.target.value) || 1)));
+        craft.crafts = v; drawShopping(r);
+      });
+    } catch (e) { cell.innerHTML = ""; showError("Shopping list", e); }
+  }
+
   document.getElementById("g-ruleset").addEventListener("change", (ev) => {
     if (![...RULESETS, "All rulesets"].includes(ev.target.value)) return;
     scope = ev.target.value;
     loadMarket();
     if (loaded.factions) refreshFactions();
+    if (loaded.crafting) refreshCrafting();
     if (currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
   });
 

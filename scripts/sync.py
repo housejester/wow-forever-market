@@ -18,6 +18,8 @@ or --daily), also
      history.tsm_region            appended (keyed by snapshot_date, item_id)
      history.tsm_realm             appended (keyed by snapshot_date, ruleset, faction, item_id)
   4. retries items Blizzard could not find, and reloads houses and events from the repo
+  5. re-fetches the recipe catalog when Blizzard's static data changed build (one call
+     to check; a few thousand only after a patch)
 
 Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
 staging). Auth: CRED_TOKEN (a group access token), else `cred token`.
@@ -34,6 +36,8 @@ import duckdb
 
 import bnet
 import collect
+import recipes
+import vendor_prices
 from credible import Credible
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -102,6 +106,44 @@ def daily_due(cred: Credible, at) -> bool:
     return latest < at.date().isoformat()
 
 
+def refresh_recipes(cred: Credible, region: str, out: pathlib.Path, force: bool = False) -> None:
+    """Re-fetch the recipe catalog only when Blizzard's static data changed build.
+
+    One call reads the current build; recipes, reagents, vendor prices and the
+    recipe x reagent x house lines the crafting model reads are rebuilt only when
+    it differs from the build the recipes table holds, or with force (the first load)."""
+    build = recipes.current_build(bnet.BattleNet(region))
+    loaded = None
+    if not force:
+        try:
+            got = cred.query(PACKAGE, MODEL, "run: recipes -> { aggregate: loaded_build is build.max() }")
+            loaded = (got[0] or {}).get("loaded_build") if got else None
+        except RuntimeError as e:
+            # A failed read is not a new build: skip, so a passing error never costs
+            # the few thousand calls a re-fetch takes. The next daily run tries again.
+            print(f"recipes: could not read the loaded build ({str(e)[:160]}); skipping this run")
+            return
+    if loaded == build:
+        print(f"recipes: build {build} already loaded")
+        return
+    print(f"recipes: build {build} (loaded: {loaded}); fetching the catalog")
+    rdir = out / "recipes"
+    recipes.fetch_recipes(region, rdir)
+    vendor_prices.vendor_prices(region, rdir, rdir)
+    lines = rdir / "craft_lines.parquet"
+    duckdb.connect().execute(f"""
+      copy (
+        select r.build, r.recipe_id, r.reagent_item_id, r.reagent_name, r.quantity,
+               cast(h.house_id as integer) as house_id
+        from '{rdir / 'recipe_reagents.parquet'}' r
+        cross join (select house_id from read_csv('{REPO / 'houses.csv'}', header=true)
+                    where house_id between 1 and 999) h
+      ) to '{lines}' (format parquet)
+    """)
+    for name in ("recipes", "recipe_reagents", "vendor_reagents", "craft_lines"):
+        replace(cred, name, rdir / f"{name}.parquet")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("build/sync"))
@@ -146,6 +188,7 @@ def main() -> None:
                              from read_csv_auto('{REPO / 'events.csv'}', header=true)) to '{out / 'events.parquet'}' (format parquet)""")
         replace(cred, "houses", out / "houses.parquet")
         replace(cred, "events", out / "events.parquet")
+        refresh_recipes(cred, args.region, out)
     print(f"sync {at:%Y-%m-%d %H:00} UTC done{' (with daily steps)' if daily else ''}")
 
 

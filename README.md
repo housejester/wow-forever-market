@@ -2,16 +2,20 @@
 
 A Credible data app for the World of Warcraft: Forever auction house, US region:
 price history for every listed item, the week's biggest risers and fallers, gold
-listed and traded by item class, and Alliance vs Horde (and PvP vs Normal) prices.
+listed and traded by item class, Alliance vs Horde (and PvP vs Normal) prices, and
+what to craft now: every recipe's cost and profit in each auction house.
 
 ```
 wow.malloy                  the model: latest snapshot, hourly history, items, TSM values, events
 public/index.html           the data app (Publisher.query against wow.malloy)
 events.csv                  launches and raid openings, drawn as markers on charts
 houses.csv                  each auction house's faction and ruleset, and the combined scopes
+vendor_reagents.csv         reagents a vendor sells (thread, dye, vials, flux, spices), by name
 scripts/sync.py             one hourly run: snapshot every house, append it to the database
 scripts/bnet.py             the Blizzard snapshot and item details
 scripts/collect.py          the day's TradeSkillMaster files
+scripts/recipes.py          every profession's recipes and reagents, and the game build they are from
+scripts/vendor_prices.py    vendor_reagents.csv to item ids and vendor prices
 scripts/credible.py         a small client for Credible's table and load API
 scripts/backfill.py         one-time Forever AH backfill of daily history (Nov 23-29, 2026)
 scripts/migrate_history.py  one-time move of the pre-hourly history into the keyed tables
@@ -51,6 +55,7 @@ Every hour, `.github/workflows/hourly-sync.yml` snapshots all 15 auction houses
 | `history.items` | keyed by `item_id`; merged | new items as they appear |
 | `history.tsm_region`, `history.tsm_realm` | keyed by date (and ruleset, faction) and item; merged | once a day: the first run after 09:00 UTC |
 | `tsm_latest`, `houses`, `events` | replaced | once a day |
+| `recipes`, `recipe_reagents`, `vendor_reagents`, `craft_lines` | replaced | once a day, only when Blizzard's static data changes build (a patch) |
 
 Each merge brings one snapshot hour (or one day of TradeSkillMaster files), keyed
 by it, so a retried hour overwrites its own rows and nothing earlier. (The load
@@ -61,6 +66,22 @@ without publishing a version.
 The workflow needs three secrets: `CRED_TOKEN` (a group access token for the
 `wow-sync` group in the `jimmeh` staging org, modeler on the `wow-forever`
 environment), and `BNET_CLIENT_ID` / `BNET_CLIENT_SECRET` (a Battle.net API client).
+
+## Crafting
+
+The Crafting tab prices every recipe in each auction house: reagents at the
+house's 10th-percentile price now, or a vendor's price when that is lower, and
+the product at its 10th-percentile price less the auction house cut (5%, or 15%
+in Blackwater). Recipes come from Blizzard's profession and recipe API (2,494 at
+build 1.60.1); `craft_lines` repeats each recipe's reagents once per house so the
+model can look a reagent's price up in the house it is crafted in.
+
+Vendor discounts (the Bartering legacy points and reputation) are set in the page
+and saved in the browser; they apply to the reagents bought from a vendor.
+
+The recipe catalog changes only with a patch, so the daily step reads the build
+from one call (it is in the links of `/data/wow/profession/index`) and re-fetches
+the catalog, a few thousand calls, only when it differs from the loaded build.
 
 ## Scheduler
 
