@@ -1,0 +1,16 @@
+# Cloudflare Worker that starts the hourly market sync, because GitHub's own
+# schedule for this repo fires only every 6 to 9 hours. Deploy: npx wrangler deploy
+# Secret (set once, never in this file): npx wrangler secret put GITHUB_TOKEN
+#   a fine-grained token for housejester/wow-forever-market with Actions: read and write
+name = "wow-forever-market-scheduler"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+[triggers]
+crons = ["54 * * * *"]
+
+[vars]
+REPO = "housejester/wow-forever-market"
+WORKFLOW = "hourly-sync.yml"
+REF = "main"

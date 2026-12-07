@@ -62,6 +62,21 @@ The workflow needs three secrets: `CRED_TOKEN` (a group access token for the
 `wow-sync` group in the `jimmeh` staging org, modeler on the `wow-forever`
 environment), and `BNET_CLIENT_ID` / `BNET_CLIENT_SECRET` (a Battle.net API client).
 
+## Scheduler
+
+GitHub's own schedule for this repo fires only every 6 to 9 hours, so a Cloudflare
+Worker (`scheduler/`) starts the workflow at :54 every hour through GitHub's API,
+re-enabling it first in case GitHub disabled it for inactivity. The workflow's own
+cron stays as a backup; a run that lands in an hour that already ran rewrites that
+hour's rows, so nothing double-counts.
+
+```
+cd scheduler
+npx wrangler deploy
+npx wrangler secret put GITHUB_TOKEN   # fine-grained token: this repo only, Actions read and write
+npx wrangler tail                      # watch it run
+```
+
 ## Run it yourself
 
 ```
