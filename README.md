@@ -211,7 +211,7 @@ their own faction's house, so a whole listing that left priced more than half ag
 both faction houses' 10th percentile that hour saves no buyer anything: the hourly sync
 counts it apart (`history.sales_transfers`, `scripts/sales.py`; the margin covers ordinary
 drift between houses and convenience buys, like a hunter restocking arrows in Booty Bay).
-Stacks sold in part, and items one faction house does not list, are not judged. The hours
+Stacks sold in part, items one faction house does not list, and ammunition (hunters buy whole stacks wherever they are) are not judged. The hours
 before 2026-12-08 were estimated once from each hour's totals
 (`scripts/backfill_transfers.py`). A trade's detail shows the transfers beside the sales.
 

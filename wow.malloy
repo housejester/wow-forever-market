@@ -580,8 +580,11 @@ source: sales is forever.table('history.sales_estimates') extend {
 
   dimension:
     sale_date is data_at.day
+    #(doc) Likely alt transfers, except ammunition: hunters buy whole stacks wherever they
+    #(doc) are, markup or not, and nobody hands ammunition to an alt
+    transfer_units_counted is pick 0 when items.item_class = 'Projectile' else ifnull(transfers.transfer_units, 0)
     #(doc) Units gone or partly sold, reposts and likely alt transfers left out
-    units_out is gone_units - reposted_units + partial_units - ifnull(transfers.transfer_units, 0)
+    units_out is gone_units - reposted_units + partial_units - transfer_units_counted
 
   measure:
     #(doc) Units that left the auction house: gone listings and shrunk stacks, including reposts
@@ -600,7 +603,7 @@ source: sales is forever.table('history.sales_estimates') extend {
     horde_sold_per_day is units_out.sum() { where: houses.faction = 'Horde' } / nullif(all(hours_covered), 0) * 24
     blackwater_sold_per_day is units_out.sum() { where: houses.faction = 'Blackwater' } / nullif(all(hours_covered), 0) * 24
     #(doc) Likely alt transfers a day in the Blackwater house, apart from its sales
-    blackwater_transfers_per_day is transfers.transfer_units.sum() { where: houses.faction = 'Blackwater' } / nullif(all(hours_covered), 0) * 24
+    blackwater_transfers_per_day is transfer_units_counted.sum() { where: houses.faction = 'Blackwater' } / nullif(all(hours_covered), 0) * 24
     #(doc) Share of eligible listings that disappeared
     gone_rate is gone_listings.sum() / nullif(eligible_listings.sum(), 0)
     #(doc) Share of gone listings that were reposted
