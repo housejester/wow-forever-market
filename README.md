@@ -174,9 +174,13 @@ Cross-faction tab lists two trades through Blackwater:
   is the opening.
 
 Prices count only when at least three units are listed; a trade shows when it clears 1s and
-10% of its cost. Gold a day multiplies the profit by what the selling house sells a day
-(`sales -> faction_sales`, the last 7 days of the hourly sales estimates), capped by what the
-buying house has listed. The listing deposit is not counted yet. Below the trades, the
+10% of its cost. Buying in Blackwater also needs the item listed there in at least half of
+the last week's snapshot hours (`snapshots -> stock`): stock there one hour is no plan. Gold
+a day multiplies the profit by what sells a day (`sales -> faction_sales`, the last 7 days
+of the hourly sales estimates), capped by what the buying house has listed: your house's
+sales for the first trade; for the second, the larger of Blackwater's and the other
+faction's, since those are the buyers it is for (an upper bound: only some of them look in
+Blackwater). The listing deposit is not counted yet. Below the trades, the
 Alliance against Horde price gaps.
 
 Professions: Earn and Professions: Level share a **Buy reagents in Blackwater too**

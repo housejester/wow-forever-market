@@ -210,6 +210,19 @@ source: snapshots is forever.table('history.market_snapshots') extend {
     #(doc) The same change in gold per item
     change_7d_gold is price_now - price_7d_ago
 
+  #(doc) How reliably each item is listed over the last 7 days: the share of the snapshot hours
+  #(doc) it had any listed (hours the query covers, every item together), and the units listed
+  #(doc) on average in those hours. A snapshot row exists only while an item is listed. Refine
+  #(doc) to one house: where: houses.ruleset = 'Normal' and houses.faction = 'Blackwater'.
+  view: stock is {
+    where: snapshot_at > now - 7 days
+    group_by: item_id
+    aggregate:
+      in_stock_share is count(snapshot_at) / nullif(all(count(snapshot_at)), 0)
+      listed_when_in_stock is quantity_at_snapshot.avg()
+    limit: 50000
+  }
+
   #(doc) First and last snapshot per scope
   view: coverage is {
     group_by: area
