@@ -225,6 +225,12 @@
         <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Buy at home</th>
           <th class="num" id="x-b-list">List in Blackwater at</th><th class="num">Profit each</th><th class="num" id="x-b-osold" title="The larger of what Blackwater and the other faction's house sell a day">Buyers a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
       </div>
+      <div class="card span-12">
+        <h2 id="x-c-title">With an alt or friend on the other side</h2>
+        <p class="hint" id="x-c-hint"></p>
+        <div class="scroll"><table id="t-xc"><thead><tr><th>Item</th><th class="num">Buy</th><th class="num">Sell</th>
+          <th class="num" title="After both cuts: the selling house's 5% and Blackwater's 15% on the handoff">Profit each</th><th class="num">Sells a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+      </div>
       <div class="span-12"><h2 style="font:700 16px var(--head);color:var(--head-ink);margin:8px 0 0">Alliance against Horde</h2></div>
       <div class="card kpi span-4"><div class="label">Cheaper on Alliance</div><div class="value Alliance" id="k-ally">–</div><div class="note" id="k-ally-n"></div></div>
       <div class="card kpi span-4"><div class="label">Cheaper on Horde</div><div class="value Horde" id="k-horde">–</div><div class="note" id="k-horde-n"></div></div>
@@ -694,7 +700,7 @@
   // is no plan. Gold a day caps the units by the buying house's listings and, for A, what your
   // house sells a day; for B, the larger of Blackwater's sales and the other faction's (the
   // buyers B is for; an upper bound, since only some of them look in Blackwater).
-  const trade = { rows: [], rank: "day", open: null, units: {}, shown: new Map() };
+  const trade = { rows: [], rank: "day", open: null, units: {}, handoff: {}, shown: new Map() };
   const TRADE_ROWS = 25, MIN_LISTED = 3, MIN_PROFIT = 0.01, MIN_MARGIN = 0.1, MIN_IN_STOCK = 0.5;
   function drawTrades() {
     const home = ["Alliance", "Horde"].includes(faction()) ? faction() : null;
@@ -710,10 +716,15 @@
     document.getElementById("x-b-hint").textContent = home
       ? `Buy at the ${home} house's 10th percentile and list in Blackwater (its auctioneers are in Booty Bay, Gadgetzan and Everlook) less its 15% cut, at the lower of Blackwater's price and the ${other} house's: ${other === "Alliance" ? "an Alliance" : "a Horde"} buyer only crosses over for less than their own house asks. With nothing in Blackwater, that ${other} price is the opening: list a little under it to give them a reason to come over. Gold a day uses the larger of what Blackwater and the ${other} house sell a day, up to what your house has listed: an upper bound, since only some ${other} buyers look in Blackwater. Click a trade for your house's supply, both prices it is listed against, and the full sum.`
       : "";
+    document.getElementById("x-c-title").textContent = home ? `With an ${other} alt or friend` : "With an alt or friend on the other side";
+    document.getElementById("x-c-hint").textContent = home
+      ? `The two faction houses, through a character on the other side: buy in one house, hand it over in Blackwater (the alt lists it there and you buy it straight away, or the other way round), and sell in the other house less its 5% cut. The handoff costs Blackwater's 15% cut on the price it is listed at; here that is what the item cost. Both directions, ${home} to ${other} and back. Gold a day is the profit on what the selling house sells a day, up to what the buying house has listed. Click a trade for the steps and the full sum.`
+      : "";
     if (!RULESETS.includes(scope) || !home) {
       const msg = !RULESETS.includes(scope) ? "Pick a ruleset above: each ruleset has its own Blackwater house." : "Pick Alliance or Horde above as your faction.";
       document.querySelector("#t-xa tbody").innerHTML = empty(msg, 6);
       document.querySelector("#t-xb tbody").innerHTML = empty(msg, 6);
+      document.querySelector("#t-xc tbody").innerHTML = empty(msg, 6);
       return;
     }
     const cls = document.getElementById("f-class").value;
@@ -760,7 +771,61 @@
         <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
         (trade.open === x.key ? `<tr class="shop"><td colspan="6">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
       || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 6);
-    trade.shown = new Map([...a, ...b].map(x => [x.key, x]));
+
+    // C: through an alt. Buy in one faction's house, hand over in Blackwater at the price paid
+    // (its 15% cut on that is the handoff's cost), sell in the other faction's house less 5%.
+    const c = [];
+    for (const [from, to] of [[ok, hk], [hk, ok]]) {
+      for (const r of rows) {
+        if (!(r[`${from}_p10`] > 0 && r[`${from}_listed`] >= MIN_LISTED && r[`${to}_p10`] > 0 && r[`${to}_listed`] >= MIN_LISTED)) continue;
+        const key = `c:${from}:${r.item_id}`;
+        const cost = r[`${from}_p10`], price = r[`${to}_p10`];
+        const handoff = trade.handoff[key] ?? cost, fee = handoff * 0.15;
+        const profit = price * 0.95 - cost - fee, perDaySold = r[`${to}_sold_per_day`] ?? 0;
+        const units = Math.min(perDaySold, r[`${from}_listed`]);
+        c.push({ kind: "c", key, r, from, to, cost, price, handoff, fee, profit, perDaySold, units, perDay: profit * units });
+      }
+    }
+    const cKeep = (x) => x.profit >= MIN_PROFIT && x.profit >= MIN_MARGIN * (x.cost + x.fee);
+    const cTop = c.filter(cKeep).sort(rank).slice(0, TRADE_ROWS);
+    const side = (k) => k === hk ? home : other;
+    document.querySelector("#t-xc tbody").innerHTML = cTop.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
+        <td class="num">${money(x.cost)}<div class="hint" style="margin:0">in ${side(x.from)}</div></td>
+        <td class="num">${money(x.price)}<div class="hint" style="margin:0">in ${side(x.to)}</div></td>
+        <td class="num up">${money(x.profit)}</td><td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
+        (trade.open === x.key ? `<tr class="shop"><td colspan="6">${chainDetail(x, { ...ctx, side })}</td></tr>` : "")).join("")
+      || empty("No gap between the two faction houses covers both cuts.", 6);
+    trade.shown = new Map([...a, ...b, ...cTop].map(x => [x.key, x]));
+  }
+
+  // A trade through an alt spelled out: where each character buys, lists and sells, and the sum.
+  function chainDetail(x, { side }) {
+    const n = trade.units[x.key] ?? Math.max(1, Math.round(x.units || 1));
+    const buyer = side(x.from), seller = side(x.to), r = x.r;
+    const gross = x.price * n, sellCut = gross * 0.05, net = gross - sellCut, spend = x.cost * n, handoffCut = x.fee * n, profit = net - spend - handoffCut;
+    const perDay = (v) => v == null || v < 0.05 ? "no sales seen in the last week" : `about ${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1)} sold a day`;
+    const paren = (v, bold) => `<span class="paren">${bold ? "<b>" : ""}(${moneyExact(v)})${bold ? "</b>" : ""}</span>`;
+    const steps = [
+      `On your ${buyer} character, buy ${n.toLocaleString()} in the ${scope} ${buyer} auction house at up to ${money(x.cost)} each. It has ${Number(r[`${x.from}_listed`]).toLocaleString()} listed now.`,
+      `At a Blackwater auctioneer (Booty Bay, Gadgetzan or Everlook), list them on the ${buyer} character at ${money(x.handoff)} each and buy them straight away on your ${seller} character. Blackwater keeps 15% of that price, ${money(x.fee)} each. Have both characters ready: anyone in Blackwater can buy them while they are up, so a low handoff price is cheaper but riskier.`,
+      `List them in the ${scope} ${seller} auction house at about ${money(x.price)} each. It has ${Number(r[`${x.to}_listed`]).toLocaleString()} listed now; ${perDay(r[`${x.to}_sold_per_day`])}.`,
+    ];
+    return `<div class="controls" style="margin-bottom:8px">
+        <label>Units <input type="number" class="x-n" data-key="${x.key}" min="1" max="10000" value="${n}"></label>
+        <label>Handoff price, gold <input type="number" class="x-h" data-key="${x.key}" min="0" step="0.01" value="${Number(x.handoff.toFixed(4))}" style="width:90px"></label>
+        <span class="hint" style="margin:0">Buy in ${buyer}, hand over in Blackwater, sell in ${seller} · ${esc(r.name)} · ${scope}</span></div>
+      <ol style="margin:0 0 10px 18px;padding:0">${steps.map(t => `<li style="margin:2px 0">${t}</li>`).join("")}</ol>
+      <div class="scroll"><table><thead><tr><th>Line</th><th>Where</th><th class="num">Qty</th><th class="num">Each</th><th class="num">Amount</th><th class="num"></th></tr></thead><tbody>
+        <tr><td>Sale: ${itemLink(r)} <span class="hint" style="margin:0">10th percentile there now</span></td><td>${seller}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.price)}</td><td class="num">${moneyExact(gross)}</td><td></td></tr>
+        <tr class="sub"><td colspan="4">Less the ${seller} house's cut, 5%</td><td class="num">${paren(sellCut)}</td><td></td></tr>
+        <tr><td colspan="5"><b>You receive</b></td><td class="num"><b>${moneyExact(net)}</b></td></tr>
+        <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
+        <tr><td>Buy: ${itemLink(r)} <span class="hint" style="margin:0">10th percentile there now</span></td><td>${buyer}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.cost)}</td><td class="num">${paren(spend)}</td><td></td></tr>
+        <tr class="sub"><td>Handoff: Blackwater's cut, 15% of ${money(x.handoff)}</td><td>Blackwater</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.fee)}</td><td class="num">${paren(handoffCut)}</td><td></td></tr>
+        <tr><td colspan="5"><b>Less what the chain costs</b></td><td class="num">${paren(spend + handoffCut, true)}</td></tr>
+        <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td></tr>
+      </tbody></table></div>
+      <p class="hint" style="margin:8px 0 0">The price your character pays in the handoff comes back to the other one, less Blackwater's cut, so only the cut is a cost. Prices are each house's 10th percentile now: buying many climbs past it. The listing deposits are not counted yet.</p>`;
   }
 
   // One trade spelled out: where to buy and where to list, the auction house's cut, and the
@@ -806,7 +871,7 @@
       </tbody></table></div>
       <p class="hint" style="margin:8px 0 0">Prices are each house's 10th percentile now: buying many climbs past it, and a big listing pushes the selling price down. The listing deposit is not counted yet.</p>`;
   }
-  for (const id of ["t-xa", "t-xb"]) {
+  for (const id of ["t-xa", "t-xb", "t-xc"]) {
     const body = document.querySelector(`#${id} tbody`);
     body.addEventListener("click", (ev) => {
       if (ev.target.closest("a.item, input")) return;
@@ -816,9 +881,10 @@
       drawTrades();
     });
     body.addEventListener("change", (ev) => {
-      const input = ev.target.closest("input.x-n");
-      if (!input) return;
-      trade.units[input.dataset.key] = Math.max(1, Math.min(10000, Math.floor(Number(input.value) || 1)));
+      const units = ev.target.closest("input.x-n"), handoff = ev.target.closest("input.x-h");
+      if (units) trade.units[units.dataset.key] = Math.max(1, Math.min(10000, Math.floor(Number(units.value) || 1)));
+      else if (handoff && Number(handoff.value) >= 0) trade.handoff[handoff.dataset.key] = Number(handoff.value);
+      else return;
       drawTrades();
     });
   }
