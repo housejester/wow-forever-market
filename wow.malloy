@@ -251,6 +251,23 @@ source: snapshots is forever.table('history.market_snapshots') extend {
     order_by: snapshot_at
   }
 
+  #(doc) One item's price in each auction house of a ruleset, by day (single houses only:
+  #(doc) from Nov 30, 2026). Refine with where: item_id = N and houses.ruleset = 'Normal'.
+  view: item_history_by_house is {
+    where: houses.faction != 'All'
+    group_by: price_date, houses.faction
+    aggregate: median_price, p10_price
+    order_by: price_date
+  }
+
+  #(doc) The same by hourly snapshot over the last 7 days
+  view: item_hourly_by_house is {
+    where: houses.faction != 'All' and snapshot_at > now - 7 days
+    group_by: snapshot_at, houses.faction
+    aggregate: median_price, p10_price
+    order_by: snapshot_at
+  }
+
   #(doc) Gold listed per day by item class, Blizzard snapshots only: the Forever AH days
   #(doc) cover just the 200 most-sold items, so summing them would show coverage, not the market.
   view: class_trend is {

@@ -592,12 +592,22 @@
                 <td class="num">${money(h.median_price)}</td><td class="num">${money(h.min_price)}</td><td class="num">${(h.quantity_listed ?? 0).toLocaleString()}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Not listed in any auction house today.</td></tr>`}
             </tbody></table></div>
           </div>
+          ${RULESETS.includes(scope) ? `<div class="card span-12">
+            <h2>Price history by auction house</h2>
+            <p class="hint">Each of the ${esc(scope)} auction houses in its own colour: the median as a solid line, the 10th percentile dashed${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : ", one point per day from Nov 30"}. A gap is a stretch with none listed there.</p>
+            <div class="chart"><canvas id="c-item-houses"></canvas></div>
+          </div>` : ""}
         </div>`;
       if (itemGrain === "hour") {
         const hourly = await run("snapshots", `item_hourly + { where: item_id = ${id} and ${inScope()} }`);
         drawItem(hourly.map(r => ({ ...r, price_date: r.snapshot_at })), true);
       } else {
         drawItem(hist, false);
+      }
+      if (RULESETS.includes(scope)) {
+        const view = itemGrain === "hour" ? "item_hourly_by_house" : "item_history_by_house";
+        const rows = await run("snapshots", `${view} + { where: item_id = ${id} and houses.ruleset = '${scope}' }`);
+        if (currentItem === id) drawItemHouses(itemGrain === "hour" ? rows.map(r => ({ ...r, price_date: r.snapshot_at })) : rows, itemGrain === "hour");
       }
       document.getElementById("i-grain").addEventListener("click", (ev) => {
         const v = ev.target?.dataset?.v;
@@ -622,6 +632,39 @@
       }
     },
   };
+
+  // One item in each house of the ruleset: the house's colour, median solid, 10th percentile
+  // dashed; the faction picked above drawn heavier.
+  let itemHouseChart = null;
+  function drawItemHouses(rows, hourly) {
+    itemHouseChart?.destroy();
+    const canvas = document.getElementById("c-item-houses");
+    if (!canvas) return;
+    const keyOf = (r) => hourly ? new Date(r.price_date).toISOString() : String(r.price_date).slice(0, 10);
+    const keys = [...new Set(rows.map(keyOf))].sort();
+    const labels = keys.map(k => hourly ? new Date(k).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric" }) : k);
+    const datasets = [];
+    for (const f of ["Alliance", "Horde", "Blackwater"]) {
+      const byKey = new Map(rows.filter(r => r.faction === f).map(r => [keyOf(r), r]));
+      if (!byKey.size) continue;
+      const color = css(`--${f.toLowerCase()}`), width = faction() === f ? 3 : 1.75;
+      datasets.push({ type: "line", label: `${f} median`, data: keys.map(k => byKey.get(k)?.median_price ?? null), borderColor: color, backgroundColor: color, borderWidth: width, tension: .25, pointRadius: keys.length < 20 ? 2 : 0, spanGaps: false });
+      datasets.push({ type: "line", label: `${f} 10th percentile`, data: keys.map(k => byKey.get(k)?.p10_price ?? null), borderColor: color, backgroundColor: color, borderWidth: width, borderDash: [5, 4], tension: .25, pointRadius: 0, spanGaps: false });
+    }
+    itemHouseChart = new Chart(canvas, {
+      data: { labels, datasets },
+      plugins: hourly ? [] : [eventLines],
+      options: {
+        responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+        plugins: { legend: { position: "bottom", labels: { color: css("--muted"), usePointStyle: true, pointStyle: "line", pointStyleWidth: 26 } },
+                   tooltip: { callbacks: { label: c => c.parsed.y == null ? null : `${c.dataset.label}: ${moneyText(c.parsed.y)}` } } },
+        scales: {
+          y: { ticks: { color: css("--muted"), callback: v => moneyText(v) }, grid: { color: css("--line") } },
+          x: { ticks: { color: css("--muted"), maxTicksLimit: 14, callback: function (v) { const l = this.getLabelForValue(v); return hourly ? l : l.slice(5); } }, grid: { display: false } },
+        },
+      },
+    });
+  }
 
   function drawItem(hist, hourly) {
     itemChart?.destroy();
@@ -1902,6 +1945,8 @@
       if (ch.options.plugins?.legend?.labels) ch.options.plugins.legend.labels.color = css("--muted");
       ch.update("none");
     }
+    // The item charts' lines are the houses' and the look's colours: draw them again.
+    if (typeof currentItem !== "undefined" && currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
   }
   document.querySelectorAll("#g-look button").forEach(b => b.addEventListener("click", () => setLook(b.dataset.v)));
   setLook(document.documentElement.dataset.look === "light" ? "light" : "dark");
