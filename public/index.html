@@ -718,7 +718,7 @@
       : "";
     document.getElementById("x-c-title").textContent = home ? `With an ${other} alt or friend` : "With an alt or friend on the other side";
     document.getElementById("x-c-hint").textContent = home
-      ? `The two faction houses, through a character on the other side: buy in one house, hand it over in Blackwater (the alt lists it there and you buy it straight away, or the other way round), and sell in the other house less its 5% cut. The handoff costs Blackwater's 15% cut on the price it is listed at; here that is what the item cost. Both directions, ${home} to ${other} and back. Why bother when Blackwater is open to both? Most players only shop in their own faction's house, which moves several times what Blackwater does; you sell at their full price instead of a little under it to lure them over; the cuts come to less (15% on the handoff price, 5% on the sale, against 15% of the whole sale in Blackwater); and it reaches what Blackwater never stocks. The cost is a character on each side, both at a Blackwater auctioneer at once. Gold a day is the profit on what the selling house sells a day, up to what the buying house has listed. Click a trade for the steps, the full sum, and the same trade through Blackwater alone.`
+      ? `The two faction houses, through a character on the other side: buy in one house, hand it over in Blackwater (the alt lists it there and you buy it straight away, or the other way round), and sell in the other house less its 5% cut. The handoff costs Blackwater's 15% cut on the price it is listed at; here that is the break-even price, what the item cost ÷ 0.85, so a stranger buying it first still leaves you what you paid. Both directions, ${home} to ${other} and back. Why bother when Blackwater is open to both? Most players only shop in their own faction's house, which moves several times what Blackwater does; you sell at their full price instead of a little under it to lure them over; the cuts come to less (15% on the handoff price, 5% on the sale, against 15% of the whole sale in Blackwater); and it reaches what Blackwater never stocks. The cost is a character on each side, both at a Blackwater auctioneer at once. Gold a day is the profit on what the selling house sells a day, up to what the buying house has listed. Click a trade for the steps, the full sum, and the same trade through Blackwater alone.`
       : "";
     if (!RULESETS.includes(scope) || !home) {
       const msg = !RULESETS.includes(scope) ? "Pick a ruleset above: each ruleset has its own Blackwater house." : "Pick Alliance or Horde above as your faction.";
@@ -772,15 +772,17 @@
         (trade.open === x.key ? `<tr class="shop"><td colspan="6">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
       || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 6);
 
-    // C: through an alt. Buy in one faction's house, hand over in Blackwater at the price paid
-    // (its 15% cut on that is the handoff's cost), sell in the other faction's house less 5%.
+    // C: through an alt. Buy in one faction's house, hand over in Blackwater (its 15% cut on the
+    // handoff price is the cost), sell in the other faction's house less 5%. The handoff price
+    // is break-even by default, cost / 0.85: if a stranger buys it first, the cut still leaves
+    // what was paid.
     const c = [];
     for (const [from, to] of [[ok, hk], [hk, ok]]) {
       for (const r of rows) {
         if (!(r[`${from}_p10`] > 0 && r[`${from}_listed`] >= MIN_LISTED && r[`${to}_p10`] > 0 && r[`${to}_listed`] >= MIN_LISTED)) continue;
         const key = `c:${from}:${r.item_id}`;
         const cost = r[`${from}_p10`], price = r[`${to}_p10`];
-        const handoff = trade.handoff[key] ?? cost, fee = handoff * 0.15;
+        const handoff = trade.handoff[key] ?? breakEven(cost), fee = handoff * 0.15;
         const profit = price * 0.95 - cost - fee, perDaySold = r[`${to}_sold_per_day`] ?? 0;
         const units = Math.min(perDaySold, r[`${from}_listed`]);
         c.push({ kind: "c", key, r, from, to, cost, price, handoff, fee, profit, perDaySold, units, perDay: profit * units });
@@ -823,6 +825,10 @@
       <tbody>${chain}${alone}</tbody></table></div>`;
   }
 
+  // The lowest handoff price, up to the silver, whose sale to a stranger still returns what was
+  // paid after Blackwater's 15% cut.
+  const breakEven = (cost) => Math.ceil(cost / 0.85 * 100 - 1e-9) / 100;
+
   // A trade through an alt spelled out: where each character buys, lists and sells, and the sum.
   function chainDetail(x, { side, hk, ok }) {
     const n = trade.units[x.key] ?? Math.max(1, Math.round(x.units || 1));
@@ -832,12 +838,24 @@
     const paren = (v, bold) => `<span class="paren">${bold ? "<b>" : ""}(${moneyExact(v)})${bold ? "</b>" : ""}</span>`;
     const steps = [
       `On your ${buyer} character, buy ${n.toLocaleString()} in the ${scope} ${buyer} auction house at up to ${money(x.cost)} each. It has ${Number(r[`${x.from}_listed`]).toLocaleString()} listed now.`,
-      `At a Blackwater auctioneer (Booty Bay, Gadgetzan or Everlook), list them on the ${buyer} character at ${money(x.handoff)} each and buy them straight away on your ${seller} character. Blackwater keeps 15% of that price, ${money(x.fee)} each. Have both characters ready: anyone in Blackwater can buy them while they are up, so a low handoff price is cheaper but riskier.`,
+      (() => {
+        const even = breakEven(x.cost), atEven = Math.abs(x.handoff - even) < 0.00005, atCost = Math.abs(x.handoff - x.cost) < 0.00005;
+        const why = atEven
+          ? `That is the break-even price: if someone else buys one first, Blackwater's cut still leaves you the ${money(x.cost)} you paid. Listing at what you paid (${money(x.cost)}) costs ${money(x.cost * 0.15)} each instead, but a stranger buying one would leave you ${money(x.cost * 0.15)} short.`
+          : atCost
+            ? `That is what you paid: the cheapest handoff, but if someone else buys one first you get ${money(x.cost * 0.85)} back, ${money(x.cost * 0.15)} short. At the break-even price, ${money(even)}, a stranger's purchase would cost you nothing.`
+            : x.handoff < even
+              ? `If someone else buys one first you get ${money(x.handoff * 0.85)} back, ${money(x.cost - x.handoff * 0.85)} short of what you paid; at ${money(even)} or more you would lose nothing.`
+              : `If someone else buys one first you get ${money(x.handoff * 0.85)} back, at least what you paid.`;
+        return `At a Blackwater auctioneer (Booty Bay, Gadgetzan or Everlook), list them on the ${buyer} character at ${money(x.handoff)} each and buy them straight away on your ${seller} character. Blackwater keeps 15% of that price, ${money(x.fee)} each. ${why} Have both characters ready either way.`;
+      })(),
       `List them in the ${scope} ${seller} auction house at about ${money(x.price)} each. It has ${Number(r[`${x.to}_listed`]).toLocaleString()} listed now; ${perDay(r[`${x.to}_sold_per_day`])}.`,
     ];
     return `<div class="controls" style="margin-bottom:8px">
         <label>Units <input type="number" class="x-n" data-key="${x.key}" min="1" max="10000" value="${n}"></label>
-        <label>Handoff price, gold <input type="number" class="x-h" data-key="${x.key}" min="0" step="0.01" value="${Number(x.handoff.toFixed(4))}" style="width:90px"></label>
+        <span class="label" style="color:var(--muted);font-size:12px">Handoff price</span>
+        <span class="chips">${[["Break-even", breakEven(x.cost)], ["At cost", x.cost]].map(([l, v]) => `<button type="button" class="x-hset" data-key="${x.key}" data-v="${v}" aria-pressed="${Math.abs(x.handoff - v) < 0.00005}">${l} ${money(v)}</button>`).join("")}</span>
+        <label>or gold <input type="number" class="x-h" data-key="${x.key}" min="0" step="0.01" value="${Number(x.handoff.toFixed(4))}" style="width:90px"></label>
         <span class="hint" style="margin:0">Buy in ${buyer}, hand over in Blackwater, sell in ${seller} · ${esc(r.name)} · ${scope}</span></div>
       <ol style="margin:0 0 10px 18px;padding:0">${steps.map(t => `<li style="margin:2px 0">${t}</li>`).join("")}</ol>
       <div class="scroll"><table><thead><tr><th>Line</th><th>Where</th><th class="num">Qty</th><th class="num">Each</th><th class="num">Amount</th><th class="num"></th></tr></thead><tbody>
@@ -900,6 +918,8 @@
   for (const id of ["t-xa", "t-xb", "t-xc"]) {
     const body = document.querySelector(`#${id} tbody`);
     body.addEventListener("click", (ev) => {
+      const set = ev.target.closest("button.x-hset");
+      if (set) { trade.handoff[set.dataset.key] = Number(set.dataset.v); drawTrades(); return; }
       if (ev.target.closest("a.item, input")) return;
       const tr = ev.target.closest("tr.craft");
       if (!tr) return;

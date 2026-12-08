@@ -175,8 +175,9 @@ Cross-faction tab lists two trades through Blackwater:
 - **With an alt or friend on the other side**: buy in one faction's house, hand it over in
   Blackwater (one character lists it, the other buys it straight away), and sell in the
   other faction's house less its 5% cut. The handoff costs Blackwater's 15% cut on the price
-  it is listed at, by default what the item cost; a trade's detail takes a lower one. Both
-  directions.
+  it is listed at: by default the break-even price, what the item cost ÷ 0.85, so a stranger
+  buying it first still leaves what was paid. A trade's detail switches to listing at cost
+  (cheaper, but a stranger's purchase costs the cut) or any price. Both directions.
 
 Prices count only when at least three units are listed; a trade shows when it clears 1s and
 10% of its cost. Buying in Blackwater also needs the item listed there in at least half of
