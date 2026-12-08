@@ -271,6 +271,20 @@ boss rank, or a single-spawn elite whose loot has a green or better item at 10% 
 Forever's new dungeons are not in the dump; an addon's Forever loot tables (Dungeon
 Codex, GPLv2) could fill them in.
 
+**Forever's own loot.** Classic's tables lack Forever's new dungeons and the drops Forever
+added to old ones (new plans and recipes, for one). Those come from players running
+Efficient Games' EG Link addon, who record each loot window and boss roll:
+[eg-link-output-wowf](https://github.com/JIVESCORP/eg-link-output-wowf), "Data from
+[Efficient Games](https://efficient.games), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)." `scripts/forever_loot.py` adds
+every Forever build's counts together and turns them into drops per kill, with the kills
+behind each (a boss's need/greed rolls where at least three were seen), daily
+(`forever_mobs`, `forever_drops`). The new dungeons get their own table, valued by their
+bosses alone (there are no spawn counts for their trash); an old dungeon's detail lists
+what Forever's players saw drop there that Classic's tables don't, per kill. Samples are
+small so far: a boss's rate often rests on four kills. Items Forever added that Blizzard
+hasn't published yet have a name but no quality or vendor price.
+
 ## Scheduler
 
 Blizzard refreshes the auction data about once an hour, a few minutes past. A

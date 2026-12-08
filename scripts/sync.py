@@ -34,6 +34,8 @@ or --daily), also
      quests ask for (event_items), and each dungeon's creatures and loot (dungeon_mobs,
      dungeon_drops)
   7. rebuilds the world event calendar from the game client's (calendar)
+  8. reloads Forever's dungeon loot as EG Link players recorded it (forever_mobs,
+     forever_drops; scripts/forever_loot.py, Efficient Games' data, CC BY 4.0)
 
 Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
 staging). Auth: CRED_TOKEN (a group access token), else `cred token`.
@@ -53,6 +55,7 @@ import bnet
 import collect
 import dungeons
 import events
+import forever_loot
 import recipes
 import sales
 import vendor_prices
@@ -266,6 +269,14 @@ def run_daily(cred: Credible, region: str, at, out: pathlib.Path) -> None:
     replace(cred, "events", out / "events.parquet")
     refresh_recipes(cred, region, out)
     replace(cred, "calendar", events.calendar(out / "calendar.parquet", at.date()))
+    try:   # Forever's dungeon loot from EG Link players: a day's new kills; never stops a sync
+        rdir = out / "recipes"
+        (rdir / "wago").mkdir(parents=True, exist_ok=True)
+        fm, fd = forever_loot.forever_loot(rdir, rdir / "wago")
+        replace(cred, "forever_mobs", fm)
+        replace(cred, "forever_drops", fd)
+    except Exception as e:
+        print(f"forever_loot: skipped ({str(e)[:200]})")
 
 
 if __name__ == "__main__":

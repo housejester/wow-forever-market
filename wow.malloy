@@ -794,3 +794,40 @@ source: dungeon_drops is forever.table('dungeon_drops') extend {
     limit: 25
   }
 }
+
+// ---------------------------------------------------------------------------------------
+// Forever's dungeon loot as players recorded it with Efficient Games' EG Link addon
+// (scripts/forever_loot.py; Data from Efficient Games, https://efficient.games, licensed
+// under CC BY 4.0, every Forever build's counts added together). Per creature: each item's
+// expected drops per kill and the kills behind it; for a boss, need/greed rolls where
+// enough were seen. No spawn counts, so a new dungeon's value is its bosses' alone.
+// ---------------------------------------------------------------------------------------
+
+#(doc) One row per creature per item EG Link players saw it drop in a dungeon or raid
+source: forever_drops is forever.table('forever_drops') extend {
+  join_one: px is latest on px.item_id = item_id and px.house_id = 0
+  dimension:
+    #(doc) Can be sold on the auction house (an item Forever added may have no binding on
+    #(doc) record yet: then whether it is listed decides)
+    tradeable is binding is null or binding = 'none' or binding = 'on equip' or binding = 'on use'
+    #(doc) What one drop is worth, copper: the auction house 10th percentile when it can be
+    #(doc) sold there for more than a vendor pays, else the vendor price
+    unit_value is pick px.p10_unit when tradeable and px.p10_unit > ifnull(sell_price, 0) else ifnull(sell_price, 0)
+  measure:
+    #(doc) Gold a kill's drops are worth on average
+    loot_per_kill is sum(chance * unit_value) / 10000
+
+  #(doc) Each boss's loot value per kill; refine with where: map_id = 2974
+  view: boss_value is {
+    where: is_boss
+    group_by: map_id, dungeon, npc_id, creature_name
+    aggregate: loot_per_kill, fewest_kills is kills.min(), most_kills is kills.max()
+    order_by: loot_per_kill desc
+  }
+}
+
+#(doc) One row per creature EG Link players killed in a dungeon or raid: kills and gold per kill
+source: forever_mobs is forever.table('forever_mobs') extend {
+  measure:
+    gold_per_kill_gold is gold_per_kill.sum() / 10000
+}

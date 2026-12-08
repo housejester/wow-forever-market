@@ -340,8 +340,13 @@
     <div class="grid">
       <div class="card span-12">
         <h2>Which dungeon pays best</h2>
-        <p class="hint" id="f-hint">Value of one run, killing every spawn once (not per hour): the gold mobs drop, plus their loot at <span id="f-house">this house's</span> 10th-percentile price when it can be sold on the auction house for more than a vendor pays, else its vendor price. Steady: drops you would see at least once in ten runs. Long shots: rarer drops, worth their share on average but seldom in one run. Loot tables are Classic Era's (CMaNGOS); Forever's new dungeons are not in them yet, and Forever may have changed some drops. Blackrock Spire counts Lower and Upper together, and Dire Maul all its wings. Bosses are approximate. Values assume every unit sells at today's price. Click a row for its best drops.</p>
+        <p class="hint" id="f-hint">Value of one run, killing every spawn once (not per hour): the gold mobs drop, plus their loot at <span id="f-house">this house's</span> 10th-percentile price when it can be sold on the auction house for more than a vendor pays, else its vendor price. Steady: drops you would see at least once in ten runs. Long shots: rarer drops, worth their share on average but seldom in one run. Loot tables are Classic Era's (CMaNGOS), and Forever may have changed some drops: a dungeon's detail also lists what Forever's players saw drop there that those tables lack. Forever's new dungeons are below. Blackrock Spire counts Lower and Upper together, and Dire Maul all its wings. Bosses are approximate. Values assume every unit sells at today's price. Click a row for its best drops.</p>
         <div class="scroll"><table id="t-farm"><thead></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card span-12">
+        <h2>Forever's new dungeons</h2>
+        <p class="hint">Forever added these, and Classic's loot tables don't have them. Their loot is what players running the EG Link addon have recorded (data from <a href="https://efficient.games" target="_blank" rel="noopener">Efficient Games</a>, CC BY 4.0), added up over every Forever build: each boss's drops per kill, with how many kills that rests on, from need/greed rolls where enough were seen. Trash isn't counted (there are no spawn counts yet), so a run's value is its bosses' alone, valued as above. Few kills means a rough rate. Click a row for each boss's loot.</p>
+        <div class="scroll"><table id="t-fnew"><thead><tr><th>Dungeon</th><th class="num">Bosses</th><th class="num" title="Kills behind the drop rates, fewest to most per boss">Kills seen</th><th class="num">Boss gold</th><th class="num">Boss loot</th><th class="num">Per run, bosses</th></tr></thead><tbody></tbody></table></div>
       </div>
     </div>
   </section>
@@ -353,6 +358,7 @@
   Price history before Nov 30, 2026 from <a href="https://forever-ah.com" target="_blank" rel="noopener">Forever AH</a>.
   Skill thresholds and recipe items from the game client's tables on <a href="https://wago.tools" target="_blank" rel="noopener">wago.tools</a>;
   trainers, vendors and their prices from Classic Era's <a href="https://github.com/cmangos/classic-db" target="_blank" rel="noopener">CMaNGOS classic-db</a> (GPL-3.0).
+  Forever's dungeon loot from players running Efficient Games' EG Link: <a href="https://efficient.games" target="_blank" rel="noopener">data from Efficient Games</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (counts added up across game builds).
   Item links go to <a href="https://www.wowhead.com/forever" target="_blank" rel="noopener">Wowhead</a>.
   World of Warcraft is a trademark of Blizzard Entertainment, Inc. Not affiliated with Blizzard, TradeSkillMaster or Forever AH.
 </footer>
@@ -1764,6 +1770,11 @@
   // Worth the auction house price when it can sell there for more than a vendor pays.
   const unitValue = "pick h.p10_unit when tradeable and h.p10_unit > sell_price else sell_price";
   const priced = (q) => Publisher.query(MODEL, `run: dungeon_drops extend { join_one: h is latest on h.item_id = item_id and h.house_id = ${farmHouse()} } -> ${q}`);
+  // The same for Forever's loot as EG Link players recorded it (an item Forever added may
+  // have no vendor price or binding on record).
+  const unitValueF = "pick h.p10_unit when tradeable and h.p10_unit > ifnull(sell_price, 0) else ifnull(sell_price, 0)";
+  const pricedF = (q) => Publisher.query(MODEL, `run: forever_drops extend { join_one: h is latest on h.item_id = item_id and h.house_id = ${farmHouse()} } -> ${q}`);
+  const perKill = (n) => n >= 1 ? n.toFixed(1) : n >= 0.1 ? n.toFixed(2) : `1 in ${Math.round(1 / n).toLocaleString()}`;
 
   async function loadFarming() {
     for (const [id, key, def] of [["f-level", "flevel", "60"], ["f-margin", "fmargin", "10"]]) {
@@ -1787,6 +1798,13 @@
       const id = Number(tr.dataset.map);
       farm.open = farm.open === id ? null : id; drawFarm();
     });
+    document.querySelector("#t-fnew tbody").addEventListener("click", (ev) => {
+      if (ev.target.closest("a.item")) return;
+      const tr = ev.target.closest("tr.craft");
+      if (!tr) return;
+      const id = Number(tr.dataset.fmap);
+      farm.fopen = farm.fopen === id ? null : id; drawForeverNew();
+    });
     try { farm.overview = await run("dungeon_mobs", "overview"); } catch (e) { showError("Dungeons", e); }
     await refreshFarming();
   }
@@ -1798,17 +1816,23 @@
     farm.key = key;
     document.getElementById("f-house").textContent = faction() ? `${areaName()}'s` : RULESETS.includes(scope) ? `${scope}'s houses' combined` : "every house's combined";
     try {
-      const [gold, vals] = await Promise.all([
+      const [gold, vals, fLoot, fGold] = await Promise.all([
         run("dungeon_mobs", `{ ${where}group_by: map_id; aggregate: gold_per_run }`),
         priced(`{ ${where}group_by: map_id
             aggregate:
               steady is sum(per_run * (${unitValue})) { where: not is_long_shot } / 10000
               long_shots is sum(per_run * (${unitValue})) { where: is_long_shot } / 10000
               on_ah is sum(per_run * h.p10_unit) { where: tradeable and h.p10_unit > sell_price } / 10000 }`),
+        pricedF(`{ where: is_boss; group_by: map_id, dungeon
+            aggregate: bosses is count(npc_id), loot is sum(chance * (${unitValueF})) / 10000
+              fewest is kills.min(), most is kills.max() }`).catch(() => []),
+        run("forever_mobs", `{ where: is_boss; group_by: map_id; aggregate: gold is gold_per_kill_gold }`).catch(() => []),
       ]);
       if (farm.key !== key) return;
       farm.gold = new Map(gold.map(r => [r.map_id, r.gold_per_run]));
       farm.values = new Map(vals.map(r => [r.map_id, r]));
+      const fg = new Map(fGold.map(r => [r.map_id, r.gold ?? 0]));
+      farm.fnew = fLoot.map(r => ({ ...r, gold: fg.get(r.map_id) ?? 0 }));
       drawFarm();
     } catch (e) { showError("Dungeons", e); }
   }
@@ -1836,6 +1860,57 @@
       (farm.open === d.map_id ? `<tr class="shop"><td colspan="${cols}" id="farm-${Number(d.map_id)}"><p class="hint">Loading its best drops…</p></td></tr>` : "")).join("")
       || `<tr><td colspan="${cols}" class="empty">${solo ? `No dungeon is ${margin}+ levels below level ${level}. Lower the margin, or pick Group.` : `No dungeon for level ${level}.`}</td></tr>`;
     if (farm.open != null && rows.some(d => d.map_id === farm.open)) drawFarmDrops(farm.open);
+    drawForeverNew();
+  }
+
+  // Forever's new dungeons: the ones EG Link players looted that Classic's tables lack.
+  function drawForeverNew() {
+    const classic = new Set(farm.overview.map(d => d.map_id));
+    const rows = (farm.fnew ?? []).filter(d => !classic.has(d.map_id))
+      .map(d => ({ ...d, total: (d.gold ?? 0) + (d.loot ?? 0) })).sort((a, b) => b.total - a.total);
+    document.querySelector("#t-fnew tbody").innerHTML = rows.map(d => `
+      <tr class="craft" data-fmap="${Number(d.map_id)}" aria-expanded="${farm.fopen === d.map_id}">
+        <td><b>${esc(d.dungeon)}</b></td><td class="num">${d.bosses}</td>
+        <td class="num">${d.fewest === d.most ? d.most : `${d.fewest}–${d.most}`}</td>
+        <td class="num">${money(d.gold)}</td><td class="num">${money(d.loot)}</td><td class="num"><b>${money(d.total)}</b></td></tr>` +
+      (farm.fopen === d.map_id ? `<tr class="shop"><td colspan="6" id="fnew-${Number(d.map_id)}"><p class="hint">Loading its bosses' loot…</p></td></tr>` : "")).join("")
+      || `<tr><td colspan="6" class="empty">No loot recorded in Forever's new dungeons yet.</td></tr>`;
+    if (farm.fopen != null && rows.some(d => d.map_id === farm.fopen)) drawForeverBosses(farm.fopen);
+  }
+
+  // One new dungeon's bosses, each with its loot per kill and the kills behind it.
+  async function drawForeverBosses(mapId) {
+    const cell = document.getElementById(`fnew-${mapId}`);
+    try {
+      const [items, golds] = await Promise.all([
+        pricedF(`{ where: map_id = ${Number(mapId)} and is_boss
+          group_by: npc_id, creature_name, item_id, item_name, quality, binding, chance, kills, drops, basis
+            sold_at is pick 'Auction house' when tradeable and h.p10_unit > ifnull(sell_price, 0) pick 'Vendor' when sell_price > 0 else 'No price yet'
+          aggregate: unit is max(${unitValueF}) / 10000, listed is max(h.quantity)
+          limit: 5000 }`),
+        run("forever_mobs", `{ where: map_id = ${Number(mapId)} and is_boss; select: npc_id, creature_name, kills, gold_per_kill }`),
+      ]);
+      if (farm.fopen !== mapId || !cell.isConnected) return;
+      const bosses = new Map(golds.map(b => [b.npc_id, { name: b.creature_name, gold: (b.gold_per_kill ?? 0) / 10000, items: [] }]));
+      for (const it of items) {
+        if (!bosses.has(it.npc_id)) bosses.set(it.npc_id, { name: it.creature_name, gold: 0, items: [] });
+        bosses.get(it.npc_id).items.push({ ...it, value: it.chance * (it.unit ?? 0) });
+      }
+      const list = [...bosses.values()].map(b => ({ ...b, loot: b.items.reduce((a, x) => a + x.value, 0), items: b.items.sort((x, y) => y.value - x.value) }))
+        .sort((a, b) => (b.gold + b.loot) - (a.gold + a.loot));
+      const total = list.reduce((a, b) => a + b.gold + b.loot, 0);
+      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per kill</th><th class="num" title="Drops seen, out of the kills behind the rate">Seen</th><th class="num">Each</th><th class="num">Value per kill</th></tr></thead><tbody>
+        ${list.map((b, i) => (i ? '<tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>' : "") +
+          `<tr><td colspan="5"><b>${esc(b.name)}</b>${b.gold ? ` <span class="hint" style="margin:0">and ${money(b.gold)} in coin a kill</span>` : ""}</td><td class="num"><b>${b.gold + b.loot > 0 ? money(b.gold + b.loot) : "–"}</b></td></tr>` +
+          b.items.map(x => `<tr><td style="padding-left:20px">${itemLink({ item_id: x.item_id, name: x.item_name, quality: x.quality })}${x.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
+            <td>${esc(x.sold_at)}</td><td class="num">${perKill(x.chance)}</td>
+            <td class="num">${Number(x.drops).toLocaleString()} of ${Number(x.kills).toLocaleString()}<div class="hint" style="margin:0">${x.basis === "roll" ? "rolls" : "corpses"}</div></td>
+            <td class="num">${x.unit ? money(x.unit) : "–"}</td><td class="num">${x.value ? money(x.value) : "–"}</td></tr>`).join("")).join("")}
+        <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
+        <tr class="total"><td colspan="5">Per run, bosses only</td><td class="num">${money(total)}</td></tr>
+        </tbody></table>
+        <p class="hint" style="margin:8px 0 0">"Seen": how many times it dropped, out of the kills (need/greed rolls, or corpses looted) behind its rate. "No price yet": not on the auction house, and no vendor price on record; soulbound gear only ever sells to a vendor. From players running EG Link: data from Efficient Games, CC BY 4.0, added up across Forever's builds.</p>`;
+    } catch (e) { cell.innerHTML = ""; showError("Dungeons", e); }
   }
 
   // A dungeon's detail mirrors its row: gold, steady loot and long shots, each ending in the
@@ -1878,7 +1953,24 @@
         <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
         <tr><td colspan="4"><b>Per run</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
         </tbody></table>
-        <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now, valued as if every unit sells; red marks a drop that would be a large share of what is on the auction house, where selling a run's worth would push the price down or take a while.</p>`;
+        <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now, valued as if every unit sells; red marks a drop that would be a large share of what is on the auction house, where selling a run's worth would push the price down or take a while.</p>
+        <div id="fextra-${Number(mapId)}"></div>`;
+      // What Forever's players saw drop here that Classic's tables lack: shown apart, per kill.
+      const known = new Set(rows.map(r => r.item_id));
+      const extra = (await pricedF(`{ where: map_id = ${Number(mapId)}${bosses ? " and is_boss" : ""}
+          group_by: creature_name, is_boss, item_id, item_name, quality, binding, chance, kills, drops, basis
+          aggregate: unit is max(${unitValueF}) / 10000
+          limit: 5000 }`).catch(() => [])).filter(x => !known.has(x.item_id))
+        .map(x => ({ ...x, value: x.chance * (x.unit ?? 0) })).sort((a, b) => b.value - a.value);
+      const box = document.getElementById(`fextra-${Number(mapId)}`);
+      if (!box || !extra.length) return;
+      box.innerHTML = `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:14px 0 4px">Also seen in Forever</h3>
+        <p class="hint" style="margin:0 0 6px">Drops players running EG Link recorded here that Classic's loot tables don't have, per kill of the creature that dropped it (not in the run values above).</p>
+        <div class="scroll"><table><thead><tr><th>Item</th><th>From</th><th class="num">Per kill</th><th class="num">Seen</th><th class="num">Each</th><th class="num">Value per kill</th></tr></thead><tbody>
+        ${extra.slice(0, 20).map(x => `<tr><td>${itemLink({ item_id: x.item_id, name: x.item_name, quality: x.quality })}${x.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
+          <td>${esc(x.creature_name)}${x.is_boss ? ' <span class="badge">boss</span>' : ""}</td><td class="num">${perKill(x.chance)}</td>
+          <td class="num">${Number(x.drops).toLocaleString()} of ${Number(x.kills).toLocaleString()}</td><td class="num">${x.unit ? money(x.unit) : "–"}</td><td class="num">${x.value ? money(x.value) : "–"}</td></tr>`).join("")}
+        </tbody></table></div>${extra.length > 20 ? `<p class="hint" style="margin:6px 0 0">And ${extra.length - 20} more.</p>` : ""}`;
     } catch (e) { cell.innerHTML = ""; showError("Dungeons", e); }
   }
 
