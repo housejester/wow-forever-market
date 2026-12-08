@@ -211,6 +211,7 @@
       <span class="label" style="color:var(--muted);font-size:12px">Rank trades by</span>
       <div class="chips" id="x-rank" role="group" aria-label="Rank trades by">
         <button type="button" data-v="day" aria-pressed="true">Gold a day</button><button type="button" data-v="unit" aria-pressed="false">Profit each</button></div>
+      <label title="A selling price more than half again over its usual price this week (a reset, or a few listings held high) may not hold">Sell prices <select id="x-basis"><option value="usual" selected>usual when they jump</option><option value="now">as listed now</option></select></label>
     </div>
     <div class="grid">
       <div class="card span-12">
@@ -272,6 +273,7 @@
       <label>Sells at least <select id="c-demand"><option value="0">any</option><option value="1" selected>1 a day</option><option value="5">5 a day</option><option value="20">20 a day</option></select></label>
       <label><input type="checkbox" id="c-cooldown"> Include cooldown recipes</label>
       <label title="Each reagent from whichever of this house and the Blackwater house is cheaper"><input type="checkbox" id="c-bw"> Buy reagents in Blackwater too</label>
+      <label title="A selling price more than half again over its usual price this week (a reset, or a few listings held high) may not hold">Sell prices <select id="c-basis"><option value="usual" selected>usual when they jump</option><option value="now">as listed now</option></select></label>
       <label>Sell <select id="c-sellwhere"><option value="best" selected>where it pays most</option><option value="home">at home only</option></select></label>
       <label title="Then a product can also go to the other faction's house, handed over in Blackwater at the break-even price"><input type="checkbox" id="c-alt"> I have a character on the other side</label>
       <label>Rank by <span class="chips" id="c-rank">
@@ -587,7 +589,7 @@
                 <button type="button" data-v="hour" aria-pressed="${itemGrain === "hour"}">Hourly, 7 days</button>
               </div>
             </div>
-            <p class="hint">${faction() ? `The ${esc(areaName())} auction house` : scope === "All rulesets" ? "All US auction houses together" : `${esc(scope)} auction houses together`}${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : `, one point per day (the mean of its hourly snapshots), from ${scope === "All rulesets" ? "Nov 23" : "Nov 30, when per-ruleset snapshots began"}`}. Dashed lines mark events.</p>
+            <p class="hint">${faction() ? `The ${esc(areaName())} auction house` : scope === "All rulesets" ? "All US auction houses together" : `${esc(scope)} auction houses together`}${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : `, one point per day (the mean of its hourly snapshots; today's so far, so a jump in the last hours shows only partly: Hourly shows it), from ${scope === "All rulesets" ? "Nov 23" : "Nov 30, when per-ruleset snapshots began"}`}. Dashed lines mark events.</p>
             <div class="chart"><canvas id="c-item"></canvas></div>
           </div>
           <div class="card span-4">
@@ -600,7 +602,7 @@
           </div>
           ${RULESETS.includes(scope) ? `<div class="card span-12">
             <h2>Price history by auction house</h2>
-            <p class="hint">Each of the ${esc(scope)} auction houses in its own colour: the median as a solid line, the 10th percentile dashed${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : ", one point per day from Nov 30"}. A gap is a stretch with none listed there.</p>
+            <p class="hint">Each of the ${esc(scope)} auction houses in its own colour: the median as a solid line, the 10th percentile dashed${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : ", one point per day from Nov 30 (the average of its hours, today's so far), ending with a larger point for each house's price now"}. A gap is a stretch with none listed there.</p>
             <div class="chart"><canvas id="c-item-houses"></canvas></div>
           </div>` : ""}
         </div>`;
@@ -613,7 +615,7 @@
       if (RULESETS.includes(scope)) {
         const view = itemGrain === "hour" ? "item_hourly_by_house" : "item_history_by_house";
         const rows = await run("snapshots", `${view} + { where: item_id = ${id} and houses.ruleset = '${scope}' }`);
-        if (currentItem === id) drawItemHouses(itemGrain === "hour" ? rows.map(r => ({ ...r, price_date: r.snapshot_at })) : rows, itemGrain === "hour");
+        if (currentItem === id) drawItemHouses(itemGrain === "hour" ? rows.map(r => ({ ...r, price_date: r.snapshot_at })) : rows, itemGrain === "hour", rulesets);
       }
       document.getElementById("i-grain").addEventListener("click", (ev) => {
         const v = ev.target?.dataset?.v;
@@ -642,20 +644,25 @@
   // One item in each house of the ruleset: the house's colour, median solid, 10th percentile
   // dashed; the faction picked above drawn heavier.
   let itemHouseChart = null;
-  function drawItemHouses(rows, hourly) {
+  // By day, the last point is "now": each house's latest snapshot, since today's daily point
+  // averages every hour so far and dilutes a jump.
+  function drawItemHouses(rows, hourly, latest = []) {
     itemHouseChart?.destroy();
     const canvas = document.getElementById("c-item-houses");
     if (!canvas) return;
     const keyOf = (r) => hourly ? new Date(r.price_date).toISOString() : String(r.price_date).slice(0, 10);
-    const keys = [...new Set(rows.map(keyOf))].sort();
+    const now = hourly ? [] : latest.filter(h => h.median_price != null);
+    if (now.length) rows = [...rows, ...now.map(h => ({ faction: h.faction, price_date: "now", median_price: h.median_price, p10_price: h.p10_price }))];
+    const keys = [...new Set(rows.map(keyOf))].filter(k => k !== "now").sort().concat(now.length ? ["now"] : []);
     const labels = keys.map(k => hourly ? new Date(k).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric" }) : k);
     const datasets = [];
     for (const f of ["Alliance", "Horde", "Blackwater"]) {
       const byKey = new Map(rows.filter(r => r.faction === f).map(r => [keyOf(r), r]));
       if (!byKey.size) continue;
       const color = css(`--${f.toLowerCase()}`), width = faction() === f ? 3 : 1.75;
-      datasets.push({ type: "line", label: `${f} median`, data: keys.map(k => byKey.get(k)?.median_price ?? null), borderColor: color, backgroundColor: color, borderWidth: width, tension: .25, pointRadius: keys.length < 20 ? 2 : 0, spanGaps: false });
-      datasets.push({ type: "line", label: `${f} 10th percentile`, data: keys.map(k => byKey.get(k)?.p10_price ?? null), borderColor: color, backgroundColor: color, borderWidth: width, borderDash: [5, 4], tension: .25, pointRadius: 0, spanGaps: false });
+      const dot = (base) => keys.map(k => k === "now" ? 5 : base);
+      datasets.push({ type: "line", label: `${f} median`, data: keys.map(k => byKey.get(k)?.median_price ?? null), borderColor: color, backgroundColor: color, borderWidth: width, tension: .25, pointRadius: dot(keys.length < 20 ? 2 : 0), spanGaps: false });
+      datasets.push({ type: "line", label: `${f} 10th percentile`, data: keys.map(k => byKey.get(k)?.p10_price ?? null), borderColor: color, backgroundColor: color, borderWidth: width, borderDash: [5, 4], tension: .25, pointRadius: dot(0), pointStyle: "rectRot", spanGaps: false });
     }
     itemHouseChart = new Chart(canvas, {
       data: { labels, datasets },
@@ -666,7 +673,7 @@
                    tooltip: { callbacks: { label: c => c.parsed.y == null ? null : `${c.dataset.label}: ${moneyText(c.parsed.y)}` } } },
         scales: {
           y: { ticks: { color: css("--muted"), callback: v => moneyText(v) }, grid: { color: css("--line") } },
-          x: { ticks: { color: css("--muted"), maxTicksLimit: 14, callback: function (v) { const l = this.getLabelForValue(v); return hourly ? l : l.slice(5); } }, grid: { display: false } },
+          x: { ticks: { color: css("--muted"), maxTicksLimit: 14, callback: function (v) { const l = this.getLabelForValue(v); return hourly || l === "now" ? l : l.slice(5); } }, grid: { display: false } },
         },
       },
     });
@@ -773,6 +780,21 @@
   const trade = { rows: [], rank: "day", open: null, units: {}, handoff: {}, shown: new Map() };
   const TRADE_ROWS = 25, MIN_LISTED = 3, MIN_PROFIT = 0.01, MIN_MARGIN = 0.1, MIN_IN_STOCK = 0.5;
 
+  // A selling price that jumped: more than JUMP times its usual price this week in that house
+  // (the week's average 10th percentile while listed). A market reset, or a few listings held
+  // high, may not hold, so with "usual when they jump" the usual price is used for profit and
+  // ranking; either way the jump is flagged.
+  const JUMP = 1.5;
+  const priceBasis = () => document.getElementById("x-basis").value;
+  function sellAt(r, k) {   // r: a ruleset market row; k: alliance, horde or blackwater
+    const now = r?.[`${k}_p10`], usual = r?.stock?.[k]?.p10;
+    const jumped = now > 0 && usual > 0 && now > JUMP * usual;
+    return { now, usual, jumped, price: jumped && priceBasis() === "usual" ? usual : now };
+  }
+  // The flag under a price, and the sentence a detail adds.
+  const jumpFlag = (j) => !j?.jumped ? "" : `<div class="hint down" style="margin:0">${priceBasis() === "usual" ? `listed at ${money(j.now)} now, a jump: its usual price` : `jumped: usually ${money(j.usual)}`}</div>`;
+  const jumpNote = (j, house) => !j?.jumped ? "" : ` It's listed at ${money(j.now)} in ${house} right now, a jump from its usual ${money(j.usual)} this week: a reset, or a few listings held high, that may not hold. ${priceBasis() === "usual" ? "The sum uses the usual price." : "The sum uses today's price."}`;
+
   // Listing deposits: a share of the item's vendor sell price for the listing's duration, at
   // least 1 copper; refunded when it sells, lost when the listing expires. Classic's rates
   // (Forever's to be checked in game): faction houses 5% / 20% / 60% for 2 / 8 / 24 hours,
@@ -846,15 +868,15 @@
     const a = rows.filter(r => r.blackwater_p10 > 0 && r.blackwater_listed >= MIN_LISTED && r.bw_in_stock >= MIN_IN_STOCK
         && r[`${hk}_p10`] > 0 && r[`${hk}_listed`] >= MIN_LISTED)
       .map(r => {
-        const cost = r.blackwater_p10, price = r[`${hk}_p10`], perDaySold = r[`${hk}_sold_per_day`] ?? 0;
+        const jump = sellAt(r, hk), cost = r.blackwater_p10, price = jump.price, perDaySold = r[`${hk}_sold_per_day`] ?? 0;
         const plan = listingPlan({ vendorEach: r.vendor_gold, house: hk, listed: r[`${hk}_listed`], soldPerDay: perDaySold });
         const profit = price * 0.95 - cost - plan.lossEach;
         const units = Math.min(perDaySold, r.blackwater_listed);
-        return { kind: "a", key: `a:${r.item_id}`, r, cost, price, profit, plan, perDaySold, units, perDay: profit * units };
+        return { kind: "a", key: `a:${r.item_id}`, r, cost, price, jump, profit, plan, perDaySold, units, perDay: profit * units };
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
     const ctx = { home, other, hk, ok };
     document.querySelector("#t-xa tbody").innerHTML = a.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
-        <td class="num">${money(x.price)}</td><td class="num up">${money(x.profit)}</td>
+        <td class="num">${money(x.price)}${jumpFlag(x.jump)}</td><td class="num up">${money(x.profit)}</td>
         <td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
         (trade.open === x.key ? `<tr class="shop"><td colspan="6">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
       || empty("Nothing reliably stocked in Blackwater costs less there than it sells for here, after the cut.", 6);
@@ -866,18 +888,20 @@
     const b = rows.filter(r => (homeNow(r) || homeUsual(r))
         && ((r.blackwater_p10 > 0 && r.blackwater_listed >= MIN_LISTED) || (r[`${ok}_p10`] > 0 && r[`${ok}_listed`] >= MIN_LISTED)))
       .map(r => {
-        const bw = r.blackwater_listed >= MIN_LISTED ? r.blackwater_p10 : null, theirs = r[`${ok}_listed`] >= MIN_LISTED ? r[`${ok}_p10`] : null;
+        const bwJ = sellAt(r, "blackwater"), thJ = sellAt(r, ok);
+        const bw = r.blackwater_listed >= MIN_LISTED ? bwJ.price : null, theirs = r[`${ok}_listed`] >= MIN_LISTED ? thJ.price : null;
         const usual = !homeNow(r), cost = usual ? r.stock[hk].p10 : r[`${hk}_p10`];
         const perDaySold = r.blackwater_sold_per_day ?? 0, demand = Math.max(perDaySold, r[`${ok}_sold_per_day`] ?? 0);
         const plan = listingPlan({ vendorEach: r.vendor_gold, house: "blackwater", listed: r.blackwater_listed ?? 0, soldPerDay: demand });
         const price = Math.min(bw ?? Infinity, theirs ?? Infinity), profit = price * 0.85 - cost - plan.lossEach;
         const supply = usual ? (r.stock[hk].avg ?? 0) : r[`${hk}_listed`];
         const units = Math.min(demand, supply);
-        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, usual, price, profit, plan, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
+        const jump = price === theirs ? thJ : bwJ;
+        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, usual, price, jump, profit, plan, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
     document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
         <td class="num">${money(x.cost)}${x.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}</td>
-        <td class="num">${money(x.price)}</td>
+        <td class="num">${money(x.price)}${jumpFlag(x.jump)}</td>
         <td class="num up">${money(x.profit)}</td>
         <td class="num">${sold(x.demand)}</td>
         <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
@@ -893,13 +917,13 @@
       for (const r of rows) {
         if (!(r[`${from}_p10`] > 0 && r[`${from}_listed`] >= MIN_LISTED && r[`${to}_p10`] > 0 && r[`${to}_listed`] >= MIN_LISTED)) continue;
         const key = `c:${from}:${r.item_id}`;
-        const cost = r[`${from}_p10`], price = r[`${to}_p10`];
+        const jump = sellAt(r, to), cost = r[`${from}_p10`], price = jump.price;
         const handoff = trade.handoff[key] ?? breakEven(cost), fee = handoff * 0.15;
         const perDaySold = r[`${to}_sold_per_day`] ?? 0;
         const plan = listingPlan({ vendorEach: r.vendor_gold, house: to, listed: r[`${to}_listed`], soldPerDay: perDaySold });
         const profit = price * 0.95 - cost - fee - plan.lossEach;
         const units = Math.min(perDaySold, r[`${from}_listed`]);
-        c.push({ kind: "c", key, r, from, to, cost, price, handoff, fee, profit, plan, perDaySold, units, perDay: profit * units });
+        c.push({ kind: "c", key, r, from, to, cost, price, jump, handoff, fee, profit, plan, perDaySold, units, perDay: profit * units });
       }
     }
     const cKeep = (x) => x.profit >= MIN_PROFIT && x.profit >= MIN_MARGIN * (x.cost + x.fee);
@@ -907,7 +931,7 @@
     const side = (k) => k === hk ? home : other;
     document.querySelector("#t-xc tbody").innerHTML = cTop.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
         <td class="num">${money(x.cost)}<div class="hint" style="margin:0">in ${side(x.from)}</div></td>
-        <td class="num">${money(x.price)}<div class="hint" style="margin:0">in ${side(x.to)}</div></td>
+        <td class="num">${money(x.price)}<div class="hint" style="margin:0">in ${side(x.to)}</div>${jumpFlag(x.jump)}</td>
         <td class="num up">${money(x.profit)}</td><td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
         (trade.open === x.key ? `<tr class="shop"><td colspan="6">${chainDetail(x, { ...ctx, side })}</td></tr>` : "")).join("")
       || empty("No gap between the two faction houses covers both cuts.", 6);
@@ -964,7 +988,7 @@
               : `If someone else buys one first you get ${money(x.handoff * 0.85)} back, at least what you paid.`;
         return `At a Blackwater auctioneer (Booty Bay, Gadgetzan or Everlook), list them on the ${buyer} character at ${money(x.handoff)} each and buy them straight away on your ${seller} character. Blackwater keeps 15% of that price, ${money(x.fee)} each. ${why} Have both characters ready either way.`;
       })(),
-      `List them in the ${scope} ${seller} auction house at about ${money(x.price)} each. It has ${Number(r[`${x.to}_listed`]).toLocaleString()} listed now; ${perDay(r[`${x.to}_sold_per_day`])}.`,
+      `List them in the ${scope} ${seller} auction house at about ${money(x.price)} each. It has ${Number(r[`${x.to}_listed`]).toLocaleString()} listed now; ${perDay(r[`${x.to}_sold_per_day`])}.${jumpNote(x.jump, `the ${seller} house`)}`,
     ];
     return `<div class="controls" style="margin-bottom:8px">
         <label>Units <input type="number" class="x-n" data-key="${x.key}" min="1" max="10000" value="${n}"></label>
@@ -1000,7 +1024,7 @@
     const r = x.r, bwTowns = "Booty Bay, Gadgetzan or Everlook";
     const steps = x.kind === "a" ? [
       `At a Blackwater auctioneer (${bwTowns}), buy ${n.toLocaleString()} at up to ${money(x.cost)} each. Blackwater has ${Number(r.blackwater_listed).toLocaleString()} listed now, and had some listed in ${Math.round(100 * r.bw_in_stock)}% of the last week's hours${r.bw_listed_avg != null ? `, about ${Math.round(r.bw_listed_avg).toLocaleString()} at a time` : ""}.`,
-      `List them in the ${scope} ${home} auction house at about ${money(x.price)} each. It has ${Number(r[`${hk}_listed`]).toLocaleString()} listed now; ${perDay(r[`${hk}_sold_per_day`])}.`,
+      `List them in the ${scope} ${home} auction house at about ${money(x.price)} each. It has ${Number(r[`${hk}_listed`]).toLocaleString()} listed now; ${perDay(r[`${hk}_sold_per_day`])}.${jumpNote(x.jump, `the ${home} house`)}`,
     ] : [
       (() => {
         const st = r.stock?.[hk];
@@ -1014,7 +1038,7 @@
         : x.capped
           ? `Blackwater asks ${money(x.bw)} (${Number(r.blackwater_listed).toLocaleString()} listed), but the ${other} house asks only ${money(x.theirs)}, so ${other} players buy from you only under that: list a little below it.`
           : `That is Blackwater's own price now (${Number(r.blackwater_listed).toLocaleString()} listed)${x.theirs != null ? `, under the ${other} house's ${money(x.theirs)}` : ""}.`),
-      `Who buys it: in Blackwater, ${perDay(r.blackwater_sold_per_day)}${bwTransfers(r)}; in the ${other} house, ${perDay(r[`${ok}_sold_per_day`])}.`,
+      `Who buys it: in Blackwater, ${perDay(r.blackwater_sold_per_day)}${bwTransfers(r)}; in the ${other} house, ${perDay(r[`${ok}_sold_per_day`])}.${jumpNote(x.jump, x.jump === undefined ? "" : (x.price === x.theirs ? `the ${other} house` : "Blackwater"))}`,
     ];
     return `<div class="controls" style="margin-bottom:8px">
         <label>Units <input type="number" class="x-n" data-key="${x.key}" min="1" max="10000" value="${n}"></label>
@@ -1164,19 +1188,24 @@
   function venues(r, m, hasMarket) {
     const units = r.units_made || 1, hk = String(r.faction ?? "").toLowerCase(), out = [];
     const st = m?.stock?.[hk];
-    let homeP = r.product_price, usual = false;
+    let homeP = r.product_price, usual = false, homeJump = null;
     if (!(homeP > 0) && st && st.share >= MIN_IN_STOCK && st.p10 > 0) { homeP = st.p10; usual = true; }
-    if (homeP > 0) out.push({ where: "home", house: r.faction, price: homeP, usual, cut: hk === "blackwater" ? 0.15 : 0.05, fee: 0,
+    else if (homeP > 0 && st?.p10 > 0 && homeP > JUMP * st.p10) {
+      homeJump = { now: homeP, usual: st.p10, jumped: true, price: priceBasis() === "usual" ? st.p10 : homeP };
+      homeP = homeJump.price;
+    }
+    if (homeP > 0) out.push({ where: "home", house: r.faction, price: homeP, usual, jump: homeJump, cut: hk === "blackwater" ? 0.15 : 0.05, fee: 0,
       listed: usual ? 0 : r.product_listed ?? 0, sold: hasMarket ? m?.[`${hk}_sold_per_day`] ?? 0 : r.sold_per_day });
     if (m && (hk === "alliance" || hk === "horde")) {
       const ok = hk === "horde" ? "alliance" : "horde", other = ok === "horde" ? "Horde" : "Alliance";
-      const bw = m.blackwater_listed >= MIN_LISTED ? m.blackwater_p10 : null, theirs = m[`${ok}_listed`] >= MIN_LISTED ? m[`${ok}_p10`] : null;
+      const bwJ = sellAt(m, "blackwater"), thJ = sellAt(m, ok);
+      const bw = m.blackwater_listed >= MIN_LISTED ? bwJ.price : null, theirs = m[`${ok}_listed`] >= MIN_LISTED ? thJ.price : null;
       const list = Math.min(bw ?? Infinity, theirs ?? Infinity);
-      if (isFinite(list)) out.push({ where: "blackwater", house: "Blackwater", price: list, cut: 0.15, fee: 0, other, capped: theirs != null && (bw == null || theirs < bw),
+      if (isFinite(list)) out.push({ where: "blackwater", house: "Blackwater", price: list, jump: list === theirs ? thJ : bwJ, cut: 0.15, fee: 0, other, capped: theirs != null && (bw == null || theirs < bw),
         listed: m.blackwater_listed ?? 0, sold: Math.max(m.blackwater_sold_per_day ?? 0, m[`${ok}_sold_per_day`] ?? 0) });
       if (theirs != null) {
         const handoff = breakEven((r.craft_cost ?? 0) / units);
-        out.push({ where: "alt", house: other, price: theirs, cut: 0.05, fee: 0.15 * handoff, handoff, needsAlt: true, listed: m[`${ok}_listed`] ?? 0, sold: m[`${ok}_sold_per_day`] ?? 0 });
+        out.push({ where: "alt", house: other, price: theirs, jump: thJ, cut: 0.05, fee: 0.15 * handoff, handoff, needsAlt: true, listed: m[`${ok}_listed`] ?? 0, sold: m[`${ok}_sold_per_day`] ?? 0 });
       }
     }
     for (const v of out) {
@@ -1240,6 +1269,19 @@
         }
       });
     }
+  }
+  // Sell prices when they jump: one setting, on Cross-faction and on Earn.
+  {
+    const sels = ["x-basis", "c-basis"].map(id => document.getElementById(id));
+    const saved = store.get("basis", "usual");
+    for (const el of sels) el.value = ["usual", "now"].includes(saved) ? saved : "usual";
+    for (const el of sels) el.addEventListener("change", () => {
+      for (const o of sels) o.value = el.value;
+      store.set("basis", el.value);
+      if (loaded.factions) drawTrades();
+      setCraftRows(); if (loaded.crafting) drawCrafts();
+      if (loaded.leveling && level.rawRecipes) { setLevelRecipes(); drawRoute(); }
+    });
   }
   // Where to sell and the alt: one setting each, shown on Earn and on Level.
   {
@@ -1334,7 +1376,7 @@
         <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}${r.units_made > 1 ? `<div class="hint" style="margin:0">${Number(r.units_made.toFixed(1))} × ${money(r.product_price)}</div>` : ""}${
           r.venue?.where === "blackwater" ? '<div class="hint" style="margin:0">in Blackwater</div>'
           : r.venue?.where === "alt" ? `<div class="hint" style="margin:0">in ${esc(r.venue.house)}, via your alt</div>`
-          : r.venue?.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}</td>
+          : r.venue?.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}${jumpFlag(r.venue?.jump)}</td>
         <td class="num ${r.profit >= 0 ? "up" : "down"}">${r.profit >= 0 ? "" : "−"}${money(Math.abs(r.profit))}${r.has_cooldown ? `<div class="hint" style="margin:0">per cooldown · ${money(r.profit * 24 / r.cooldown_hours)} a day</div>` : ""}</td><td class="num">${pct(r.ret)}</td>
         <td class="num">${r.sold_per_day == null || r.sold_per_day < 0.05 ? "–" : r.sold_per_day.toFixed(r.sold_per_day < 10 ? 1 : 0)}</td>
         <td class="num">${(r.product_listed ?? 0).toLocaleString()}</td></tr>` +

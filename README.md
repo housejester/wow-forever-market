@@ -204,6 +204,12 @@ sales for the first trade; for the second, the larger of Blackwater's and the ot
 faction's, since those are the buyers it is for (an upper bound: only some of them look in
 Blackwater). Below the trades, the Alliance against Horde price gaps.
 
+A selling price more than half again over its usual price this week in that house (the
+week's average 10th percentile while listed) is flagged as a jump: a market reset, or a few
+listings held high, may not hold. **Sell prices: usual when they jump** (the default, shared
+with Professions: Earn) uses the usual price for profit and ranking; **as listed now** uses
+today's.
+
 Blackwater's sales leave out likely alt transfers. Players pass items to a character on the
 other faction through Blackwater, often listed well above the market so nobody else buys
 first, and a listing that leaves that way is no demand. A buyer weighs Blackwater against
