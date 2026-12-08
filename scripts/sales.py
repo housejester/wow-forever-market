@@ -28,11 +28,32 @@ checked against TradeSkillMaster's sales before the app relies on them.
 estimate(prev, cur, dest) writes one row per house per item with any eligible,
 gone or partly sold listing, keyed by data_at (this house's refresh time),
 house_id and item_id. Prices in copper.
+
+Likely alt transfers. Players hand items to a character on the other faction through
+the Blackwater house: one lists it, the other buys it, often at a price well above the
+market so nobody else does first. Such a "sale" is no demand. A buyer weighs Blackwater
+against their own faction's house, so a price above BOTH faction houses saves no buyer
+anything; past a margin for convenience (a hunter restocking arrows in Booty Bay pays a
+little more rather than fly home) and drift between houses, it is likely a handoff. So a
+whole Blackwater listing that left (gone, not reposted) priced more than TRANSFER_MARKUP
+times the dearer of the ruleset's two faction houses' 10th-percentile price that hour is
+counted as a likely transfer. Stacks sold in part are left alone (a handoff takes the whole
+listing), as are items one faction house does not list (its players may have nowhere else
+to buy them). These include cancellations priced that high, which can't be told apart. Those rows (Blackwater houses only, where any) go to a second file beside dest,
+<dest>_transfers.parquet, keyed the same way, with method 'listings'; an item neither
+faction house lists is not classified. (Rows before 2026-12-08 were estimated once from each
+hour's totals instead, method 'hour totals': see scripts/backfill_transfers.py.)
 """
 
 import pathlib
 
 import duckdb
+
+HOUSES = pathlib.Path(__file__).resolve().parent.parent / "houses.csv"
+# A whole Blackwater listing that left priced more than this times the dearer faction
+# house's 10th percentile is a likely alt transfer: a few percent is drift between houses,
+# a little more is convenience; half again over both houses saves no buyer anything.
+TRANSFER_MARKUP = 1.5
 
 # Shortest time left, in hours, for each time_left code (0 SHORT .. 3 VERY_LONG).
 MIN_LEFT_HOURS = {0: 0.0, 1: 0.5, 2: 2.0, 3: 12.0}
@@ -106,4 +127,48 @@ def estimate(prev: pathlib.Path, cur: pathlib.Path, dest: pathlib.Path):
     n, gone, units = con.execute(f"select count(*), sum(gone_listings), sum(gone_units + partial_units) from '{dest}'").fetchone()
     print(f"sales: {len(usable)} houses compared (gaps {sorted({round(g, 2) for _, g in usable})} h): "
           f"{n} items, {gone} eligible listings gone, {units} units gone or partly sold")
+    transfers(con, dest)
     return dest
+
+
+def transfers(con, dest: pathlib.Path) -> pathlib.Path:
+    """Likely alt transfers in each Blackwater house, from the views and gap table estimate()
+    set up: whole listings that left priced over TRANSFER_MARKUP times the dearer faction
+    house's 10th percentile (quantity-weighted, from the previous snapshot) for the item."""
+    out = dest.with_name(dest.stem + "_transfers.parquet")
+    con.execute(f"""
+      copy (
+        with h as (select cast(house_id as integer) house_id, faction, ruleset from read_csv('{HOUSES}', header=true) where house_id between 1 and 999),
+        w as (   -- each faction house's quantity-weighted 10th percentile per item, previous snapshot
+          select p.house_id, p.item_id, p.unit,
+                 sum(p.qty) over (partition by p.house_id, p.item_id order by p.unit rows unbounded preceding) cum,
+                 sum(p.qty) over (partition by p.house_id, p.item_id) total
+          from p join h using (house_id) where h.faction in ('Alliance', 'Horde')
+        ),
+        ref as (   -- the dearer of the two faction houses, only when both list the item
+          select h.ruleset, w.item_id, max(w.p10) ref_unit
+          from (select house_id, item_id, min(unit) filter (where cum >= 0.1 * total) p10 from w group by all) w join h using (house_id)
+          group by all having count(distinct h.faction) = 2
+        ),
+        bw as (select house_id, ruleset from h where faction = 'Blackwater'),
+        usable as (select * from gap where gap_hours > 0 and gap_hours < 12),
+        left_bw as (   -- whole Blackwater listings that left: gone (eligible) and not reposted
+          select pr.house_id, pr.item_id, pr.unit, pr.qty units
+          from p pr join usable g using (house_id) join bw using (house_id)
+          where (case pr.time_left when 0 then 0.0 when 1 then 0.5 when 2 then 2.0 when 3 then 12.0 end) > g.gap_hours
+            and not exists (select 1 from c where c.house_id = pr.house_id and c.auction_id = pr.auction_id)
+            and not exists (select 1 from c where c.house_id = pr.house_id and c.item_id = pr.item_id and c.qty = pr.qty
+                            and not exists (select 1 from p p2 where p2.house_id = c.house_id and p2.auction_id = c.auction_id))
+        )
+        select g.data_at, cast(l.house_id as integer) house_id, cast(l.item_id as bigint) item_id,
+               cast(sum(l.units) as bigint) transfer_units, cast(sum(l.units * l.unit) as bigint) transfer_copper,
+               cast(min(r.ref_unit) as bigint) ref_unit, 'listings' as method
+        from left_bw l join bw using (house_id) join ref r on r.ruleset = bw.ruleset and r.item_id = l.item_id
+        join gap g using (house_id)
+        where l.unit > {TRANSFER_MARKUP} * r.ref_unit
+        group by all order by 2, 3
+      ) to '{out}' (format parquet)
+    """)
+    n, units = con.execute(f"select count(*), coalesce(sum(transfer_units), 0) from '{out}'").fetchone()
+    print(f"sales: {n} Blackwater items with likely alt transfers, {units} units")
+    return out

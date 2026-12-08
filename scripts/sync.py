@@ -14,6 +14,8 @@ the last run already loaded that data (--force snapshots anyway). Otherwise
      that disappeared (scripts/sales.py), and merges it in:
      history.sales_estimates       keyed by data_at (Blizzard's refresh time for the
                                    house), house_id, item_id
+     history.sales_transfers       Blackwater units that left priced well above both
+                                   faction houses: likely alt transfers, not sales
      The previous run's listings come from --prev-listings (the workflow carries the
      file between runs in the Actions cache); this run's replace them.
   3. fetches details for items the history.items table does not name yet and merges
@@ -67,6 +69,7 @@ KEYS = {
     "history.tsm_region": ["snapshot_date", "item_id"],
     "history.tsm_realm": ["snapshot_date", "ruleset", "faction", "item_id"],
     "history.sales_estimates": ["data_at", "house_id", "item_id"],
+    "history.sales_transfers": ["data_at", "house_id", "item_id"],
 }
 
 
@@ -227,6 +230,9 @@ def snapshot(cred: Credible, region: str, at, out: pathlib.Path, prev: pathlib.P
         est = sales.estimate(prev, listings, out / f"sales_{at:%Y%m%dT%H}.parquet")
         if est:
             append(cred, "history.sales_estimates", est)
+            moved = est.with_name(est.stem + "_transfers.parquet")
+            if moved.exists() and rows(moved):
+                append(cred, "history.sales_transfers", moved)
     except Exception as e:   # an estimate never stops the market sync
         print(f"sales: estimate failed ({str(e)[:300]}); skipped this run")
     prev.parent.mkdir(parents=True, exist_ok=True)
