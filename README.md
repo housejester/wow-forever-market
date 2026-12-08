@@ -334,3 +334,7 @@ wow-forever on staging).
 
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This project is
 not affiliated with Blizzard, TradeSkillMaster or Forever AH. Code is MIT licensed.
+
+The page's footer has an About and privacy note: the data is provided as is (Blizzard's API
+terms ask for that statement), the page collects no personal information, and choices made
+on it are kept only in the visitor's browser.
