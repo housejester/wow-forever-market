@@ -176,8 +176,10 @@ Event starts are marked on the item charts.
 The Dungeons tab ranks dungeons by what one run is worth (every spawn killed once, not
 per hour): the gold mobs drop, plus their loot at your house's 10th-percentile price
 when it can sell on the auction house for more than a vendor pays, else the vendor
-price. Steady value counts drops seen at least once in ten runs; long shots are the
-rarer drops, worth their share on average. Solo shows dungeons whose mobs are a set
+price. Steady value counts items seen at least once in ten runs (from every mob in the
+dungeon together); long shots are the rarer ones, worth their share on average. A
+dungeon's detail lists both, top ten each plus the rest summed, under its gold, so it
+adds up to the row. Solo shows dungeons whose mobs are a set
 number of levels below you; group shows each person's share.
 
 `scripts/dungeons.py` reads Classic Era's loot tables, spawns and gold drops from the

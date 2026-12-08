@@ -661,8 +661,9 @@ source: dungeon_drops is forever.table('dungeon_drops') extend {
   join_one: px is latest on px.item_id = item_id and px.house_id = 0
 
   dimension:
-    #(doc) A drop seen less than once in ten runs: worth its share on average, rarely in one run
-    is_long_shot is per_run < 0.1
+    #(doc) An item seen less than once in ten runs (from every mob in the dungeon together):
+    #(doc) worth its share on average, rarely in one run
+    is_long_shot is item_per_run < 0.1
     #(doc) Can be sold on the auction house: not soulbound, not a quest item
     tradeable is binding = 'none' or binding = 'on equip' or binding = 'on use'
     #(doc) What one drop is worth, copper: its auction house 10th percentile when it can be

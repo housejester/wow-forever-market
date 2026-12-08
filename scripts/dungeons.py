@@ -22,7 +22,8 @@ dungeons(dest, wago_dir) writes
   dungeon_mobs.parquet   map, dungeon, instance type, creature, rank, levels, spawns,
                          gold per kill (copper, the mean of its range)
   dungeon_drops.parquet  map, dungeon, creature (name, rank, spawns), item, expected count
-                         per kill and per run (every spawn killed once), and the item's
+                         per kill and per run (every spawn killed once), the item's count per
+                         run from every mob in the dungeon (item_per_run), and the item's
                          name, quality, binding and vendor sell price
 """
 
@@ -149,6 +150,8 @@ def dungeons(dest: pathlib.Path, wago_dir: pathlib.Path) -> tuple:
     con.execute(f"""
       copy (
         select d.*, m.creature_name, m.rank, m.spawns, d.per_kill * m.spawns as per_run,
+               -- the item's expected count per run from every mob in the dungeon
+               sum(d.per_kill * m.spawns) over (partition by d.map_id, d.item_id) as item_per_run,
                cast(s.Display_lang as varchar) item_name,
                case cast(s.OverallQualityID as integer) {" ".join(f"when {k} then '{v}'" for k, v in QUALITY.items())} end quality,
                case cast(s.Bonding as integer) {" ".join(f"when {k} then '{v}'" for k, v in BINDING.items())} end binding,

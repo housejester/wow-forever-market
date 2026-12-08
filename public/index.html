@@ -1223,23 +1223,43 @@
     if (farm.open != null && rows.some(d => d.map_id === farm.open)) drawFarmDrops(farm.open);
   }
 
+  // A dungeon's detail mirrors its row: gold, steady loot and long shots, each ending in the
+  // subtotal its column shows, with the drops past the top ten summed in an "other" line.
   async function drawFarmDrops(mapId) {
     const cell = document.getElementById(`farm-${mapId}`);
     const bosses = document.getElementById("f-bosses").checked;
+    const TOP = 10;
     try {
       const rows = await priced(`{ where: map_id = ${Number(mapId)}${bosses ? " and is_boss" : ""}
-          group_by: item_id, item_name, quality, binding, sold_at is pick 'Auction house' when tradeable and h.p10_unit > sell_price else 'Vendor'
+          group_by: item_id, item_name, quality, binding, is_long_shot,
+            sold_at is pick 'Auction house' when tradeable and h.p10_unit > sell_price else 'Vendor'
           aggregate: per_run is per_run.sum(), unit is max(${unitValue}) / 10000, value is sum(per_run * (${unitValue})) / 10000
             listed is max(h.quantity)
-            from_bosses is count() { where: is_boss }
           order_by: value desc
-          limit: 15 }`);
+          limit: 20000 }`);
       if (farm.open !== mapId || !cell.isConnected) return;
+      const d = farm.overview.find(x => x.map_id === mapId) ?? {};
+      const gold = farm.gold.get(mapId) ?? 0;
+      const perRun = (n) => n >= 1 ? n.toFixed(1) : n >= 0.1 ? n.toFixed(2) : `1 in ${Math.round(1 / n).toLocaleString()}`;
+      const itemRow = (r) => `<tr><td style="padding-left:20px">${itemLink({ item_id: r.item_id, name: r.item_name, quality: r.quality })}${r.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
+          <td>${esc(r.sold_at)}</td><td class="num">${perRun(r.per_run)}</td><td class="num">${money(r.unit)}</td><td class="num">${money(r.value)}</td>
+          <td class="num ${r.sold_at === "Auction house" && r.listed != null && r.per_run > r.listed / 4 ? "down" : ""}">${r.listed == null ? "–" : Number(r.listed).toLocaleString()}</td></tr>`;
+      const section = (title, note, list) => {
+        const shown = list.slice(0, TOP), rest = list.slice(TOP);
+        const sum = (xs) => xs.reduce((a, r) => a + (r.value ?? 0), 0);
+        const world = rest.filter(r => r.per_run < 0.001).length;
+        return `<tr><td colspan="4"><b>${title}</b> <span class="hint" style="margin:0">${note}</span></td><td class="num"><b>${money(sum(list))}</b></td><td></td></tr>` +
+          shown.map(itemRow).join("") +
+          (rest.length ? `<tr><td colspan="4" class="hint" style="padding-left:20px">Other ${title.toLowerCase()} (${rest.length.toLocaleString()} items${world ? `, ${world.toLocaleString()} of them rarer than 1 in 1,000 runs` : ""})</td><td class="num">${money(sum(rest))}</td><td></td></tr>` : "");
+      };
+      const steady = rows.filter(r => !r.is_long_shot), long = rows.filter(r => r.is_long_shot);
+      const total = gold + [...steady, ...long].reduce((a, r) => a + (r.value ?? 0), 0);
       cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num">Each</th><th class="num">Value per run</th><th class="num">Listed here</th></tr></thead><tbody>
-        ${rows.map(r => `<tr><td>${itemLink({ item_id: r.item_id, name: r.item_name, quality: r.quality })}${r.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
-          <td>${esc(r.sold_at)}</td><td class="num">${r.per_run >= 1 ? r.per_run.toFixed(1) : r.per_run >= 0.1 ? r.per_run.toFixed(2) : `1 in ${Math.round(1 / r.per_run)}`}</td>
-          <td class="num">${money(r.unit)}</td><td class="num">${money(r.value)}</td>
-          <td class="num ${r.sold_at === "Auction house" && r.listed != null && r.per_run > r.listed / 4 ? "down" : ""}">${r.listed == null ? "–" : Number(r.listed).toLocaleString()}</td></tr>`).join("")}</tbody></table>
+        <tr><td colspan="4"><b>Gold</b> <span class="hint" style="margin:0">${bosses ? `from its ${d.boss_count ?? 0} bosses` : `from ${(d.mob_count ?? 0).toLocaleString()} mobs, ${d.boss_count ?? 0} of them bosses`}</span></td><td class="num"><b>${money(gold)}</b></td><td></td></tr>
+        ${section("Steady loot", "seen at least once in 10 runs", steady)}
+        ${section("Long shots", "rarer than once in 10 runs", long)}
+        <tr><td colspan="4"><b>Per run</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
+        </tbody></table>
         <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now, valued as if every unit sells; red marks a drop that would be a large share of what is listed here, where selling a run's worth would push the price down or take a while.</p>`;
     } catch (e) { cell.innerHTML = ""; showError("Dungeons", e); }
   }
