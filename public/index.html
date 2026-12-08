@@ -381,6 +381,8 @@
   const run = (source, q) => Publisher.query(MODEL, `run: ${source} -> ${q}`);
 
   const esc = (s) => String(s ?? "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+  // Markup as plain text for an attribute: parsed inertly (a template runs nothing), read as text, escaped again.
+  const plainAttr = (html) => { const t = document.createElement("template"); t.innerHTML = html; return esc(t.content.textContent); };
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   // Gold amounts arrive in gold (copper / 10,000); show them as g/s/c like the game does.
   function moneyText(g) {
@@ -1381,7 +1383,7 @@
       const cd = r.has_cooldown ? `<span class="badge" title="${esc(r.cooldown_group)}">${cooldownText(r.cooldown_hours)} cooldown</span>` : "";
       return `<tr class="craft" data-key="${esc(k)}" aria-expanded="${open}">
         <td>${itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })}${made}${cd}</td>
-        <td>${esc(r.profession)}</td><td title="${learnInfo(r).long.replace(/<[^>]+>/g, "")}">${learnInfo(r).short}</td>${allHouses ? `<td>${esc(r.house_name)}</td>` : ""}
+        <td>${esc(r.profession)}</td><td title="${plainAttr(learnInfo(r).long)}">${learnInfo(r).short}</td>${allHouses ? `<td>${esc(r.house_name)}</td>` : ""}
         <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}${r.units_made > 1 ? `<div class="hint" style="margin:0">${Number(r.units_made.toFixed(1))} × ${money(r.product_price)}</div>` : ""}${
           r.venue?.where === "blackwater" ? '<div class="hint" style="margin:0">in Blackwater</div>'
           : r.venue?.where === "alt" ? `<div class="hint" style="margin:0">in ${esc(r.venue.house)}, via your alt</div>`
@@ -1739,7 +1741,7 @@
         ? itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })
         : `<b>${esc(r.recipe_name)}</b>`;
       const info = learnInfo(r);
-      const src = `<span title="${info.long.replace(/<[^>]+>/g, "")}">${info.short}</span>`;
+      const src = `<span title="${plainAttr(info.long)}">${info.short}</span>`;
       const badge = (st.cooldown ? `<span class="badge" title="${esc(r.cooldown_group)}: ${cooldownText(r.cooldown_hours)}">1 craft, then ${cooldownText(r.cooldown_hours)} cooldown</span>`
           : `<span class="badge">${color(r, st.from)} → ${color(r, st.to - 1)}</span>`) +
         (st.outside ? ` <span class="badge" title="Nothing the options allow covers these points">only option</span>` : "") +
