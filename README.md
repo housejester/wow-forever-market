@@ -45,6 +45,9 @@ in the path is ignored). `houses.csv` records it: labeled once on 2026-11-30 by
 matching each house's lowest buyouts against TradeSkillMaster's per-ruleset files
 (32-74% exact matches for the right house, 4% or less for any other).
 
+The Ruleset and Faction pickers apply to every tab: a ruleset's houses combined, or,
+with a faction, one auction house (the model's `area`: "Normal" or "Normal · Horde").
+
 The data app shows medians and 10th percentiles, never the mean: a few joke
 listings at millions of gold make an item's mean meaningless.
 

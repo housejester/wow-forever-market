@@ -91,7 +91,9 @@
     <label>Ruleset <select id="g-ruleset" aria-label="Ruleset for every tab">
       <option selected>Normal</option><option>PvP</option><option>Roleplay</option>
       <option>Roleplay PvP</option><option>All rulesets</option></select></label>
-    <span class="hint" style="margin:0">Applies to every tab. TradeSkillMaster's sales figures are region-wide.</span>
+    <label>Faction <select id="g-faction" aria-label="Faction for every tab">
+      <option>All factions</option><option>Alliance</option><option>Horde</option><option>Blackwater</option></select></label>
+    <span class="hint" style="margin:0">Apply to every tab (one house when both are set). TradeSkillMaster's sales figures are region-wide.</span>
   </div>
   <nav role="tablist">
     <button role="tab" aria-selected="true" data-tab="market">Market</button>
@@ -120,8 +122,8 @@
       </div>
       <div class="card span-4">
         <h2>Market by class today</h2>
-        <p class="hint">Listed value and daily traded value.</p>
-        <table id="t-classes"><thead><tr><th>Class</th><th class="num">Items</th><th class="num">Listed</th><th class="num">Traded / day, all rulesets</th></tr></thead><tbody></tbody></table>
+        <p class="hint">Gold listed here now, and gold traded per day across every ruleset (TradeSkillMaster).</p>
+        <div class="scroll"><table id="t-classes"><thead><tr><th>Class</th><th class="num">Items</th><th class="num">Listed</th><th class="num">Traded / day</th></tr></thead><tbody></tbody></table></div>
       </div>
 
       <div class="span-12 controls" style="margin-bottom:0">
@@ -198,8 +200,6 @@
 
   <section id="tab-crafting" hidden>
     <div class="controls">
-      <label>Faction <span class="chips" id="c-faction">
-        <button aria-pressed="true" data-v="Alliance">Alliance</button><button aria-pressed="false" data-v="Horde">Horde</button><button aria-pressed="false" data-v="Blackwater">Blackwater</button></span></label>
       <label>Find <input type="search" id="c-search" placeholder="Item or recipe, e.g. Cured Rugged Hide" autocomplete="off" style="width:240px"></label>
       <label>Profession <select id="c-prof"><option value="">All professions</option></select></label>
       <label>Sells at least <select id="c-demand"><option value="0">any</option><option value="1" selected>1 a day</option><option value="5">5 a day</option><option value="20">20 a day</option></select></label>
@@ -231,8 +231,6 @@
       <label>Profession <select id="l-prof">
         <option>Alchemy</option><option>Blacksmithing</option><option>Cooking</option><option>Enchanting</option>
         <option>Engineering</option><option>First Aid</option><option>Leatherworking</option><option selected>Tailoring</option></select></label>
-      <label>Faction <span class="chips" id="l-faction">
-        <button aria-pressed="true" data-v="Alliance">Alliance</button><button aria-pressed="false" data-v="Horde">Horde</button><button aria-pressed="false" data-v="Blackwater">Blackwater</button></span></label>
       <label>From skill <input type="number" id="l-from" min="1" max="299" value="1"></label>
       <label>to <input type="number" id="l-to" min="2" max="300" value="300"></label>
       <label>What you make <select id="l-sell"><option value="vendor" selected>Sell to a vendor</option><option value="ah">Sell on the auction house</option><option value="none">Keep it</option></select></label>
@@ -261,8 +259,6 @@
   <section id="tab-farming" hidden>
     <div class="controls">
       <label>Your level <input type="number" id="f-level" min="10" max="60" value="60"></label>
-      <label>Faction <span class="chips" id="f-faction">
-        <button aria-pressed="true" data-v="Alliance">Alliance</button><button aria-pressed="false" data-v="Horde">Horde</button><button aria-pressed="false" data-v="Blackwater">Blackwater</button></span></label>
       <label>Run <span class="chips" id="f-mode"><button aria-pressed="true" data-v="solo">Solo</button><button aria-pressed="false" data-v="group">Group</button></span></label>
       <label id="f-margin-label">Solo once you are <input type="number" id="f-margin" min="0" max="40" value="10"> levels above its mobs</label>
       <label><input type="checkbox" id="f-bosses"> Bosses only</label>
@@ -341,7 +337,17 @@
   let scope = (() => { try { return localStorage.getItem("ruleset") || "Normal"; } catch { return "Normal"; } })();
   if (![...RULESETS, "All rulesets"].includes(scope)) scope = "Normal";
   document.getElementById("g-ruleset").value = scope;
-  const inScope = () => `scope = '${scope}'`;
+  // The faction narrows a ruleset to one house; "All factions" (or "All rulesets", which has
+  // no per-faction rows) means the houses combined.
+  const FACTIONS = ["Alliance", "Horde", "Blackwater"];
+  let gFaction = (() => { try { return localStorage.getItem("gfaction") || "All factions"; } catch { return "All factions"; } })();
+  if (!FACTIONS.includes(gFaction)) gFaction = "All factions";
+  const faction = () => RULESETS.includes(scope) && FACTIONS.includes(gFaction) ? gFaction : null;
+  // What the market queries read: a ruleset's houses combined, or one house.
+  const areaName = () => faction() ? `${scope} · ${faction()}` : scope;
+  document.getElementById("g-faction").value = gFaction;
+  document.getElementById("g-faction").disabled = !RULESETS.includes(scope);
+  const inScope = () => `area = '${areaName()}'`;
   const scoped = (view) => `${view} + { where: ${inScope()} }`;
   let currentItem = null;
   let itemGrain = "day";
@@ -483,7 +489,7 @@
                 <button type="button" data-v="hour" aria-pressed="${itemGrain === "hour"}">Hourly, 7 days</button>
               </div>
             </div>
-            <p class="hint">${scope === "All rulesets" ? "All US auction houses together" : `${esc(scope)} auction houses together`}${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : `, one point per day (the mean of its hourly snapshots), from ${scope === "All rulesets" ? "Nov 23" : "Nov 30, when per-ruleset snapshots began"}`}. Dashed lines mark events.</p>
+            <p class="hint">${faction() ? `The ${esc(areaName())} auction house` : scope === "All rulesets" ? "All US auction houses together" : `${esc(scope)} auction houses together`}${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : `, one point per day (the mean of its hourly snapshots), from ${scope === "All rulesets" ? "Nov 23" : "Nov 30, when per-ruleset snapshots began"}`}. Dashed lines mark events.</p>
             <div class="chart"><canvas id="c-item"></canvas></div>
           </div>
           <div class="card span-4">
@@ -610,7 +616,7 @@
     } catch (e) { showError("World events", e); }
   }
   function drawEvents() {
-    document.getElementById("ev-scope").textContent = scope === "All rulesets" ? "all rulesets'" : `${scope}'s`;
+    document.getElementById("ev-scope").textContent = faction() ? `the ${areaName()} house's` : scope === "All rulesets" ? "all rulesets'" : `${scope}'s`;
     document.querySelector("#t-events tbody").innerHTML = evState.list.map(e => `
       <tr class="craft" data-hid="${Number(e.holiday_id)}" aria-expanded="${evState.open === e.holiday_id}">
         <td><b>${esc(e.event_name)}</b></td>
@@ -627,11 +633,11 @@
     document.getElementById("ev-detail-title").textContent = `What ${ev.event_name} moves`;
     box.innerHTML = `<p class="hint">Loading what ${esc(ev.event_name)} moves…</p>`;
     try {
-      const rows = await run("event_items", `demand + { where: holiday_id = ${Number(ev.holiday_id)} and market.scope = '${scope}' }`);
+      const rows = await run("event_items", `demand + { where: holiday_id = ${Number(ev.holiday_id)} and market.area = '${areaName()}' }`);
       if (evState.open !== ev.holiday_id) return;
       if (!rows.length) { box.innerHTML = `<p class="hint">Nothing on the auction house that ${esc(ev.event_name)}'s quests ask for.</p>`; return; }
       const ids = [...new Set(rows.map(r => Number(r.item_id)))];
-      const moves = await run("snapshots", `{ where: scope = '${scope}' and item_id = ${ids.join(" | ")}; group_by: item_id; aggregate: price_now, price_7d_ago, change_7d }`);
+      const moves = await run("snapshots", `{ where: ${inScope()} and item_id = ${ids.join(" | ")}; group_by: item_id; aggregate: price_now, price_7d_ago, change_7d }`);
       const byId = new Map(moves.map(m => [m.item_id, m]));
       const seen = new Set();
       const out = rows.filter(r => r.price_now != null || r.listed_now != null).filter(r => {
@@ -659,13 +665,11 @@
   // Rows come from craft -> opportunities: one per recipe per house, cost split into what
   // is bought on the auction house and what is bought from a vendor. The vendor discount
   // is applied here, to vendor_cost only.
-  const FACTIONS = ["Alliance", "Horde", "Blackwater"];
   const store = {
     get(k, d) { try { return localStorage.getItem(`craft.${k}`) ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(`craft.${k}`, v); } catch { /* private window */ } },
   };
-  const craft = { faction: store.get("faction", "Alliance"), rank: "profit", rows: [], open: null, crafts: 1 };
-  if (!FACTIONS.includes(craft.faction)) craft.faction = "Alliance";
+  const craft = { rank: "profit", rows: [], open: null, crafts: 1 };
   const vendorFactor = () => (1 - Number(document.getElementById("c-barter").value)) * (1 - Number(document.getElementById("c-rep").value));
   const withDiscount = (r) => {
     const cost = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * vendorFactor();
@@ -704,12 +708,6 @@
   }
 
   async function loadCrafting() {
-    setChips("c-faction", craft.faction);
-    document.getElementById("c-faction").addEventListener("click", (ev) => {
-      const v = ev.target?.dataset?.v;
-      if (!FACTIONS.includes(v) || v === craft.faction) return;
-      craft.faction = v; store.set("faction", v); setChips("c-faction", v); refreshCrafting();
-    });
     document.getElementById("c-rank").addEventListener("click", (ev) => {
       const v = ev.target?.dataset?.v;
       if (!["profit", "roi", "daily"].includes(v)) return;
@@ -729,7 +727,8 @@
   }
 
   async function refreshCrafting() {
-    const where = [`houses.faction = '${craft.faction}'`];
+    const where = ["true"];
+    if (faction()) where.push(`houses.faction = '${faction()}'`);
     if (RULESETS.includes(scope)) where.push(`houses.ruleset = '${scope}'`);
     try {
       craft.rows = await run("craft", `opportunities + { where: ${where.join(" and ")} }`);
@@ -746,7 +745,7 @@
     const prof = document.getElementById("c-prof").value;
     const minSold = Number(document.getElementById("c-demand").value);
     const cooldowns = document.getElementById("c-cooldown").checked;
-    const allHouses = !RULESETS.includes(scope);
+    const allHouses = !faction();
     const key = (r) => ({ profit: r.profit, roi: r.ret ?? -Infinity, daily: r.daily }[craft.rank]);
     // A search shows every recipe whose product or name matches, profitable or not.
     const q = document.getElementById("c-search").value.trim().toLowerCase();
@@ -757,7 +756,7 @@
     const best = rows[0];
     document.getElementById("k-crafts").textContent = rows.length.toLocaleString();
     document.getElementById("k-crafts-n").textContent = best ? `best: ${best.product_name}, ${money(best.profit)} a craft` : "with the filters above";
-    document.querySelector("#t-crafts thead").innerHTML = `<tr><th>Makes</th><th>Profession</th><th>Learn</th>${allHouses ? "<th>Ruleset</th>" : ""}
+    document.querySelector("#t-crafts thead").innerHTML = `<tr><th>Makes</th><th>Profession</th><th>Learn</th>${allHouses ? "<th>House</th>" : ""}
       <th class="num">Cost a craft</th><th class="num">Sells for</th><th class="num">Profit a craft</th><th class="num">Return</th><th class="num">Sold / day</th><th class="num">Listed</th></tr>`;
     const cols = allHouses ? 10 : 9;
     const shown = rows.slice(0, 100);
@@ -767,7 +766,7 @@
       const cd = r.has_cooldown ? `<span class="badge" title="${esc(r.cooldown_group)}">${cooldownText(r.cooldown_hours)} cooldown</span>` : "";
       return `<tr class="craft" data-key="${esc(k)}" aria-expanded="${open}">
         <td>${itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })}${made}${cd}</td>
-        <td>${esc(r.profession)}</td><td title="${learnInfo(r).long.replace(/<[^>]+>/g, "")}">${learnInfo(r).short}</td>${allHouses ? `<td>${esc(r.ruleset)}</td>` : ""}
+        <td>${esc(r.profession)}</td><td title="${learnInfo(r).long.replace(/<[^>]+>/g, "")}">${learnInfo(r).short}</td>${allHouses ? `<td>${esc(r.house_name)}</td>` : ""}
         <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}${r.units_made > 1 ? `<div class="hint" style="margin:0">${Number(r.units_made.toFixed(1))} × ${money(r.product_price)}</div>` : ""}</td>
         <td class="num ${r.profit >= 0 ? "up" : "down"}">${r.profit >= 0 ? "" : "−"}${money(Math.abs(r.profit))}${r.has_cooldown ? `<div class="hint" style="margin:0">per cooldown · ${money(r.profit * 24 / r.cooldown_hours)} a day</div>` : ""}</td><td class="num">${pct(r.ret)}</td>
         <td class="num">${r.sold_per_day == null ? "–" : r.sold_per_day.toFixed(r.sold_per_day < 10 ? 1 : 0)}</td>
@@ -833,7 +832,7 @@
   // ---- leveling tab -------------------------------------------------------
   // craft -> leveling gives every recipe of the profession in one house with its thresholds
   // and cost; the route is planned here so discounts and options re-plan at once.
-  const level = { faction: craft.faction, recipes: [], lines: [], ranks: [], key: "", mode: "cheap", open: null, crafts: {} };
+  const level = { recipes: [], lines: [], ranks: [], key: "", mode: "cheap", open: null, crafts: {} };
   // Reputation discounts trainers as well as vendors; Bartering is a vendor discount.
   const repFactor = () => 1 - Number(document.getElementById("c-rep").value);
   // What learning a recipe costs: the trainer's fee (reputation discount), the vendor's
@@ -843,6 +842,8 @@
     : r.learned_from === "vendor" ? r.pattern_vendor_gold * vendorFactor()
     : r.learned_from === "pattern" ? r.pattern_ah_price : 0;
   const levelRuleset = () => RULESETS.includes(scope) ? scope : "Normal";
+  // A route is priced in one house: the faction picked, else Alliance.
+  const levelFaction = () => faction() ?? "Alliance";
   // The ranks and the cap each raises the skill to; fees come from profession_ranks.
   const RANK_CAPS = [["Apprentice", 0, 75], ["Journeyman", 75, 150], ["Expert", 150, 225], ["Artisan", 225, 300]];
 
@@ -850,12 +851,6 @@
     const saved = store.get("lprof", "Tailoring");
     const sel = document.getElementById("l-prof");
     if ([...sel.options].some(o => o.value === saved)) sel.value = saved;
-    setChips("l-faction", level.faction);
-    document.getElementById("l-faction").addEventListener("click", (ev) => {
-      const v = ev.target?.dataset?.v;
-      if (!FACTIONS.includes(v) || v === level.faction) return;
-      level.faction = v; setChips("l-faction", v); refreshLeveling();
-    });
     sel.addEventListener("change", () => { store.set("lprof", sel.value); refreshLeveling(); });
     for (const id of ["l-from", "l-to", "l-sell", "l-vendor", "l-other", "l-days"]) document.getElementById(id).addEventListener("change", drawRoute);
     document.querySelector("#t-route tbody").addEventListener("click", (ev) => {
@@ -879,7 +874,7 @@
   async function refreshLeveling() {
     const prof = document.getElementById("l-prof").value;
     if (![...document.getElementById("l-prof").options].some(o => o.value === prof)) return;
-    const where = `recipes.profession = '${prof}' and houses.ruleset = '${levelRuleset()}' and houses.faction = '${level.faction}'`;
+    const where = `recipes.profession = '${prof}' and houses.ruleset = '${levelRuleset()}' and houses.faction = '${levelFaction()}'`;
     const key = where;
     level.key = key;
     try {
@@ -1046,7 +1041,7 @@
     const rankText = (k) => k.row
       ? `Train ${k.name} (skill cap ${k.cap}) at a ${esc(prof)} trainer: ${money(k.fee)}${repFactor() < 1 ? " after your reputation discount" : ""}${k.row.required_skill ? `, from skill ${k.row.required_skill}` : ""}${k.row.required_level ? `, character level ${k.row.required_level}` : ""}.`
       : `${k.name} (skill cap ${k.cap}) is not taught by a trainer: it comes from a book or quest.`;
-    const where = `${prof} ${from}–${to}, ${levelRuleset()} · ${level.faction}${RULESETS.includes(scope) ? "" : " (pick a ruleset above)"}`;
+    const where = `${prof} ${from}–${to}, ${levelRuleset()} · ${levelFaction()}${faction() ? "" : " (pick a ruleset and faction above)"}`;
     const learnNote = ` · plus ${money(learn)} to learn ${used.length} recipes${unpricedLearn ? ` (${unpricedLearn} patterns not for sale here)` : ""}` +
       (ranksNeeded.length ? ` and ${money(training)} to train ${ranksNeeded.map(k => k.name).join(", ")}` : "");
     if (opts.mode === "sell") {
@@ -1143,12 +1138,14 @@
   // ---- farming tab --------------------------------------------------------
   // dungeon_mobs -> overview gives each dungeon's levels, bosses and gold; dungeon_drops,
   // joined to this house's prices at query time, gives its loot value per run.
-  const farm = { faction: store.get("ffaction", craft.faction), mode: store.get("fmode", "solo"), overview: [], gold: new Map(), values: new Map(), open: null, key: "" };
-  if (!FACTIONS.includes(farm.faction)) farm.faction = "Alliance";
+  const farm = { mode: store.get("fmode", "solo"), overview: [], gold: new Map(), values: new Map(), open: null, key: "" };
   // The house for this ruleset and faction; every house combined (0) when no ruleset is picked.
   const HOUSES = { "Normal": { Alliance: 111, Horde: 114, Blackwater: 117 }, "PvP": { Alliance: 110, Horde: 113, Blackwater: 116 },
                    "Roleplay": { Alliance: 119, Horde: 120, Blackwater: 121 }, "Roleplay PvP": { Alliance: 123, Horde: 124, Blackwater: 125 } };
-  const farmHouse = () => RULESETS.includes(scope) ? HOUSES[scope][farm.faction] : 0;
+  // One house when a faction is picked, a ruleset's houses combined (1000 + ruleset id), or
+  // every house combined (0).
+  const RULESET_SCOPE = { "PvP": 1001, "Normal": 1002, "Roleplay": 1003, "Roleplay PvP": 1015 };
+  const farmHouse = () => faction() ? HOUSES[scope][faction()] : RULESETS.includes(scope) ? RULESET_SCOPE[scope] : 0;
   // Worth the auction house price when it can sell there for more than a vendor pays.
   const unitValue = "pick h.p10_unit when tradeable and h.p10_unit > sell_price else sell_price";
   const priced = (q) => Publisher.query(MODEL, `run: dungeon_drops extend { join_one: h is latest on h.item_id = item_id and h.house_id = ${farmHouse()} } -> ${q}`);
@@ -1158,13 +1155,8 @@
       const el = document.getElementById(id); el.value = store.get(key, def);
       el.addEventListener("change", () => { store.set(key, el.value); drawFarm(); });
     }
-    setChips("f-faction", farm.faction); setChips("f-mode", farm.mode);
+    setChips("f-mode", farm.mode);
     document.getElementById("f-margin-label").hidden = farm.mode !== "solo";
-    document.getElementById("f-faction").addEventListener("click", (ev) => {
-      const v = ev.target?.dataset?.v;
-      if (!FACTIONS.includes(v) || v === farm.faction) return;
-      farm.faction = v; store.set("ffaction", v); setChips("f-faction", v); refreshFarming();
-    });
     document.getElementById("f-mode").addEventListener("click", (ev) => {
       const v = ev.target?.dataset?.v;
       if (!["solo", "group"].includes(v) || v === farm.mode) return;
@@ -1189,7 +1181,7 @@
     const where = bosses ? "where: is_boss; " : "";
     const key = `${farmHouse()}:${bosses}`;
     farm.key = key;
-    document.getElementById("f-house").textContent = farmHouse() ? `${scope} · ${farm.faction}'s` : "every house's combined";
+    document.getElementById("f-house").textContent = faction() ? `${areaName()}'s` : RULESETS.includes(scope) ? `${scope}'s houses' combined` : "every house's combined";
     try {
       const [gold, vals] = await Promise.all([
         run("dungeon_mobs", `{ ${where}group_by: map_id; aggregate: gold_per_run }`),
@@ -1252,10 +1244,24 @@
     } catch (e) { cell.innerHTML = ""; showError("Dungeons", e); }
   }
 
+  // The faction refreshes every tab that reads one house (Alliance vs Horde compares them).
+  document.getElementById("g-faction").addEventListener("change", (ev) => {
+    if (![...FACTIONS, "All factions"].includes(ev.target.value)) return;
+    gFaction = ev.target.value;
+    try { localStorage.setItem("gfaction", gFaction); } catch { /* private window */ }
+    loadMarket();
+    if (loaded.events) drawEvents();
+    if (loaded.crafting) refreshCrafting();
+    if (loaded.leveling) refreshLeveling();
+    if (loaded.farming) refreshFarming();
+    if (currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
+  });
+
   document.getElementById("g-ruleset").addEventListener("change", (ev) => {
     if (![...RULESETS, "All rulesets"].includes(ev.target.value)) return;
     scope = ev.target.value;
     try { localStorage.setItem("ruleset", scope); } catch { /* private window */ }
+    document.getElementById("g-faction").disabled = !RULESETS.includes(scope);
     loadMarket();
     if (loaded.events) drawEvents();
     if (loaded.factions) refreshFactions();
@@ -1271,7 +1277,7 @@
       const [[fresh], covRows, evs, cal] = await Promise.all([run("latest", "freshness"), run("snapshots", "coverage"), run("events", "timeline"),
         run("calendar", "markers").catch(() => [])]);
       events = [...evs, ...cal];
-      const cov = covRows.find(r => r.scope === "All rulesets");
+      const cov = covRows.find(r => r.area === "All rulesets");
       if (fresh) {
         const when = new Date(fresh.snapshot_time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
         document.getElementById("freshness").textContent =

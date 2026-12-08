@@ -14,8 +14,9 @@
 //   history.tsm_region, history.tsm_realm   TradeSkillMaster files, one per day
 //   events                    launches and raid openings, for chart markers
 //
-// Views over scopes group by `scope`, so an unfiltered query shows each scope side by
-// side and never adds them together; refine with where: scope = 'PvP'.
+// Views group by `area` (a ruleset's houses combined, or one house), so an unfiltered query
+// shows each side by side and never adds them together; refine with where: area = 'PvP' or
+// where: area = 'Normal · Horde'.
 // Prices are stored in copper; the *_gold dimensions divide by 10,000. "Median" prices in
 // the views are typical_unit: the median, unless joke listings at the price cap make it
 // more than 20 times the 10th percentile, then the 10th percentile.
@@ -46,6 +47,10 @@ source: latest is forever.table('latest_market') extend {
   dimension:
     #(doc) "All rulesets" or a ruleset's name for the combined rows; null for a single house
     scope is pick houses.ruleset when houses.faction = 'All' else null
+    #(doc) Where a row's prices are from: a ruleset's houses combined ("Normal", or "All rulesets"
+    #(doc) for every house), or one house ("Normal · Horde"). Views group by it; refine with
+    #(doc) where: area = 'Normal' or area = 'Normal · Horde'.
+    area is pick houses.ruleset when houses.faction = 'All' else concat(houses.ruleset, ' · ', houses.faction)
     is_house is houses.faction != 'All'
     #(doc) The item's typical unit price, copper: the quantity-weighted median, or the 10th
     #(doc) percentile when the median is more than 20 times it. A few joke listings at the
@@ -81,19 +86,17 @@ source: latest is forever.table('latest_market') extend {
     aggregate: snapshot_time, item_count is count(item_id)
   }
 
-  #(doc) Every item listed now per scope, for the item picker; refine with where: scope = '...'
+  #(doc) Every item listed now per scope, for the item picker; refine with where: area = '...'
   view: catalog is {
-    where: scope is not null
-    group_by: scope, item_id, items.name, items.item_class, items.quality
+    group_by: area, item_id, items.name, items.item_class, items.quality
     aggregate: quantity_listed, median_price
     order_by: quantity_listed desc
     limit: 50000
   }
 
-  #(doc) The market now by item class per scope; refine with where: scope = '...'
+  #(doc) The market now by item class per area; refine with where: area = '...'
   view: class_overview is {
-    where: scope is not null
-    group_by: scope, items.item_class
+    group_by: area, items.item_class
     aggregate:
       item_count is count()
       gold_listed
@@ -160,6 +163,10 @@ source: snapshots is forever.table('history.market_snapshots') extend {
 
   dimension:
     scope is pick houses.ruleset when houses.faction = 'All' else null
+    #(doc) Where a row's prices are from: a ruleset's houses combined ("Normal", or "All rulesets"
+    #(doc) for every house), or one house ("Normal · Horde"). Views group by it; refine with
+    #(doc) where: area = 'Normal' or area = 'Normal · Horde'.
+    area is pick houses.ruleset when houses.faction = 'All' else concat(houses.ruleset, ' · ', houses.faction)
     price_date is snapshot_at.day
     #(doc) The item's typical unit price, copper: the quantity-weighted median, or the 10th
     #(doc) percentile when the median is more than 20 times it. A few joke listings at the
@@ -190,26 +197,24 @@ source: snapshots is forever.table('history.market_snapshots') extend {
 
   #(doc) First and last snapshot per scope
   view: coverage is {
-    where: scope is not null
-    group_by: scope
+    group_by: area
     aggregate:
       first_snapshot is snapshot_at.min()
       latest_snapshot is snapshot_at.max()
       snapshot_count is count(snapshot_at)
   }
 
-  #(doc) One item's price per day per scope; refine with where: item_id = N and scope = '...'
+  #(doc) One item's price per day per area; refine with where: item_id = N and scope = '...'
   view: item_history is {
-    where: scope is not null
-    group_by: scope, price_date, data_source
+    group_by: area, price_date, data_source
     aggregate: median_price, p10_price, min_price, quantity_listed
     order_by: price_date
   }
 
   #(doc) One item's price per hour over the last 7 days; refine with where: item_id = N and scope = '...'
   view: item_hourly is {
-    where: scope is not null and snapshot_at > now - 7 days
-    group_by: scope, snapshot_at
+    where: snapshot_at > now - 7 days
+    group_by: area, snapshot_at
     aggregate: median_price, p10_price, min_price, quantity_listed
     order_by: snapshot_at
   }
@@ -217,16 +222,15 @@ source: snapshots is forever.table('history.market_snapshots') extend {
   #(doc) Gold listed per day by item class, Blizzard snapshots only: the Forever AH days
   #(doc) cover just the 200 most-sold items, so summing them would show coverage, not the market.
   view: class_trend is {
-    where: scope is not null and data_source = 'Blizzard snapshot'
-    group_by: scope, price_date, items.item_class
+    where: data_source = 'Blizzard snapshot'
+    group_by: area, price_date, items.item_class
     aggregate: gold_listed
     order_by: price_date
   }
 
   #(doc) The last 24 hours against the same 24 hours a week before, items with 20+ listed
   view: movers is {
-    where: scope is not null
-    group_by: scope, item_id, items.name, items.item_class, items.quality
+    group_by: area, item_id, items.name, items.item_class, items.quality
     aggregate: price_now, price_7d_ago, change_7d, change_7d_gold, quantity_now
     having: price_now > 0 and price_7d_ago > 0 and quantity_now >= 20
   }
