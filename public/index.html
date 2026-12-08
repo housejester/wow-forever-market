@@ -9,7 +9,9 @@
   @font-face { font-family: "Alegreya Sans"; src: url("./vendor/fonts/alegreya-sans-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
   @font-face { font-family: "Alegreya Sans"; src: url("./vendor/fonts/alegreya-sans-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
   @font-face { font-family: "Alegreya Sans"; src: url("./vendor/fonts/alegreya-sans-700.woff2") format("woff2"); font-weight: 600 700; font-display: swap; }
-  /* Dark, the default: dark navy panels in a thin frame like an in-game tooltip, gold titles. */
+  /* Style (data-style: tome, faction, plain) is the reader's; mode (data-mode: light, dark) is Credible's, or the
+     system's when the page stands alone. Tome is the base. Tome dark: navy panels in a thin frame like an in-game
+     tooltip, gold titles. */
   :root {
     color-scheme: dark;
     --bg: #070b14; --card: #0d1424; --ink: #ebe6d8; --muted: #98a1b3; --line: #222c41;
@@ -20,10 +22,11 @@
     --text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --text-size: 14px;
     --page: radial-gradient(120% 70% at 50% 0%, #14213b 0%, #070b14 60%);
     --frame: 1px solid #4c5a78; --frame-shadow: inset 0 0 0 1px #0a0f1c, inset 0 0 0 2px #1c2740; --radius: 6px;
-    --tab-glow: 0 0 12px rgba(240,199,94,.45); --coin-ring: rgba(0,0,0,.5); --cut: #e0a23c;
+    --tab-glow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); --coin-ring: rgba(0,0,0,.5); --cut: #e0a23c;
+    --tab-on: var(--accent); --tab-on-bg: transparent; --tab-on-r: 0;
   }
-  /* Light: parchment, deep red tabs, a book-like text face. */
-  :root[data-look="light"] {
+  /* Tome light: parchment, deep red tabs, a book-like text face. */
+  :root[data-mode="light"] {
     color-scheme: light;
     --bg: #e7d8b4; --card: #f6edd5; --ink: #2e2114; --muted: #6c5838; --line: #d4c094;
     --accent: #8c2a1b; --accent-soft: rgba(140,42,27,.10); --on-accent: #fff8e6; --up: #1d6b3a; --down: #a3261a;
@@ -34,6 +37,54 @@
     --page: radial-gradient(140% 90% at 50% 0%, #f1e5c6 0%, #e2cfa4 70%, #d6bf8d 100%);
     --frame: 2px double #a98a52; --frame-shadow: none; --radius: 4px;
     --tab-glow: none; --coin-ring: rgba(60,40,10,.35); --cut: #9a5a00;
+    --tab-on: var(--on-accent); --tab-on-bg: var(--accent); --tab-on-r: 6px 6px 0 0;
+  }
+  /* Faction: Tome's faces and frames in the colours of the faction picked at the top. Horde red on dark stone,
+     Alliance blue with gold titles, and Blackwater's sea green for all factions or Blackwater. Each light block
+     sets everything its dark block does, since both match in light mode. */
+  :root[data-style="faction"] { --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent); --on-accent: #100b08; }
+  :root[data-style="faction"][data-mode="light"] { --on-accent: #ffffff; }
+  :root[data-style="faction"][data-side="Horde"] {
+    --bg: #120d0b; --page: radial-gradient(120% 70% at 50% 0%, #3a1610 0%, #120d0b 62%); --card: #1c1412; --line: #3b2620;
+    --chip: #241916; --accent: #e8553e; --head-ink: #f08a6e;
+    --frame: 1px solid #6e3a2e; --frame-shadow: inset 0 0 0 1px #160d0b, inset 0 0 0 2px #2e1a15;
+  }
+  :root[data-style="faction"][data-side="Horde"][data-mode="light"] {
+    --bg: #efe3d6; --page: radial-gradient(140% 90% at 50% 0%, #f7ece0 0%, #ead8c4 75%); --card: #fbf4ec; --line: #dcc3ad;
+    --chip: #f2e4d6; --accent: #a3261a; --head-ink: #7d1a10; --frame: 2px double #b9886e; --frame-shadow: none;
+  }
+  :root[data-style="faction"][data-side="Alliance"] {
+    --bg: #081022; --page: radial-gradient(120% 70% at 50% 0%, #132a52 0%, #081022 62%); --card: #0d1830; --line: #23345a;
+    --chip: #122042; --accent: #6aa2ff; --head-ink: #d7c38a;
+    --frame: 1px solid #445f96; --frame-shadow: inset 0 0 0 1px #070e1e, inset 0 0 0 2px #182a4c;
+  }
+  :root[data-style="faction"][data-side="Alliance"][data-mode="light"] {
+    --bg: #e4eaf3; --page: radial-gradient(140% 90% at 50% 0%, #f2f5fa 0%, #dde5f0 75%); --card: #f8fafd; --line: #c5d1e3;
+    --chip: #e9eff7; --accent: #1f4fa0; --head-ink: #16336a; --frame: 2px double #8fa5c8; --frame-shadow: none;
+  }
+  :root[data-style="faction"][data-side="All"] {
+    --bg: #071413; --page: radial-gradient(120% 70% at 50% 0%, #0f3633 0%, #071413 62%); --card: #0c1e1c; --line: #1f3a37;
+    --chip: #112825; --accent: #45c2b3; --head-ink: #e6c873;
+    --frame: 1px solid #33615b; --frame-shadow: inset 0 0 0 1px #061110, inset 0 0 0 2px #15302d;
+  }
+  :root[data-style="faction"][data-side="All"][data-mode="light"] {
+    --bg: #e2eeeb; --page: radial-gradient(140% 90% at 50% 0%, #f1f7f5 0%, #d9e9e5 75%); --card: #f7fbfa; --line: #bfd8d2;
+    --chip: #e8f2ef; --accent: #16695f; --head-ink: #0e4a43; --frame: 2px double #86b3aa; --frame-shadow: none;
+  }
+  /* Plain: Credible's own neutrals and one sans face, flat panels, underlined tabs. */
+  :root[data-style="plain"] {
+    --bg: #1c1c1a; --page: none; --card: #222220; --ink: #edebe8; --muted: #a7a5a1; --line: #43423f; --chip: #282826;
+    --accent: #dad8d4; --accent-soft: rgba(237,235,232,.08); --on-accent: #1c1c1a; --head-ink: #edebe8;
+    --head: "Helvetica Neue", Arial, system-ui, sans-serif; --text: "Helvetica Neue", Arial, system-ui, sans-serif; --text-size: 14px;
+    --frame: 1px solid #43423f; --frame-shadow: none; --radius: 8px; --tab-glow: none;
+    --tab-on: var(--ink); --tab-on-bg: transparent; --tab-on-r: 0;
+  }
+  :root[data-style="plain"][data-mode="light"] {
+    --bg: #f8f8f6; --page: none; --card: #ffffff; --ink: #30302e; --muted: #6c6b68; --line: #e6e4e1; --chip: #f1f0ed;
+    --accent: #30302e; --accent-soft: rgba(48,48,46,.06); --on-accent: #ffffff; --head-ink: #30302e;
+    --head: "Helvetica Neue", Arial, system-ui, sans-serif; --text: "Helvetica Neue", Arial, system-ui, sans-serif; --text-size: 14px;
+    --frame: 1px solid #e6e4e1; --frame-shadow: none; --radius: 8px; --tab-glow: none;
+    --tab-on: var(--ink); --tab-on-bg: transparent; --tab-on-r: 0;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page) fixed, var(--bg); color: var(--ink); min-height: 100vh;
@@ -103,10 +154,9 @@
   #t-xa th, #t-xb th { white-space: normal; vertical-align: bottom; }
   #t-xa td > .hint, #t-xb td > .hint, #t-crafts td > .hint { white-space: normal; min-width: 9em; }
   tr.gap td { height: 22px; padding: 0; border: 0; background: transparent; }
-  /* Titles, tabs and panel frames for both looks */
+  /* Titles, tabs and panel frames, from the style's tokens */
   nav button { font-family: var(--head); letter-spacing: .02em; }
-  nav button[aria-selected="true"] { color: var(--accent); text-shadow: var(--tab-glow); }
-  :root[data-look="light"] nav button[aria-selected="true"] { color: var(--on-accent); background: var(--accent); border-radius: 6px 6px 0 0; }
+  nav button[aria-selected="true"] { color: var(--tab-on); background: var(--tab-on-bg); border-radius: var(--tab-on-r); text-shadow: var(--tab-glow); }
   .card { border: var(--frame); border-radius: var(--radius); box-shadow: var(--frame-shadow); }
   :where(.card) h2 { font-family: var(--head); color: var(--head-ink); letter-spacing: .01em; }
   /* Money as coins: the letter stays for screen readers and copying, drawn as a coin */
@@ -127,7 +177,16 @@
   .split-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
   .split-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
 </style>
-<script>try { if (localStorage.getItem("look") === "light") document.documentElement.dataset.look = "light"; } catch { /* private window */ }</script>
+<script>{
+  // Before the first paint: the style and faction kept on this device, and a mode from ?mode= or the system's
+  // setting until Credible says which (the script at the end listens for it).
+  const r = document.documentElement, m = new URLSearchParams(location.search).get("mode");
+  let style = "tome", side = "All factions";
+  try { style = localStorage.getItem("style") || style; side = localStorage.getItem("gfaction") || side; } catch { /* private window */ }
+  r.dataset.style = ["tome", "faction", "plain"].includes(style) ? style : "tome";
+  r.dataset.side = side === "Horde" || side === "Alliance" ? side : "All";
+  r.dataset.mode = m === "light" || m === "dark" ? m : (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+}</script>
 </head>
 <body>
 <header>
@@ -139,8 +198,8 @@
       <option>Roleplay PvP</option><option>All rulesets</option></select></label>
     <label>Faction <select id="g-faction" aria-label="Faction for every tab">
       <option>All factions</option><option>Alliance</option><option>Horde</option><option>Blackwater</option></select></label>
-    <div class="chips" id="g-look" role="group" aria-label="Light or dark">
-      <button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></div>
+    <label>Style <select id="g-style" aria-label="Style of the page">
+      <option value="tome">Tome</option><option value="faction">Faction</option><option value="plain">Plain</option></select></label>
     <span class="hint" style="margin:0">Apply to every tab (one house when both are set). TradeSkillMaster's sales figures are region-wide.</span>
   </div>
   <nav role="tablist">
@@ -370,7 +429,7 @@
     <summary>About and privacy</summary>
     <p>Forever Market is a free, independent fan tool for the World of Warcraft: Forever auction houses in the US region: prices, what to craft, how to level a profession, where to farm, and trades between the factions. It is not affiliated with, endorsed or sponsored by Blizzard Entertainment, and has no ads and nothing for sale. Its code is open source under the MIT license.</p>
     <p><b>The data is provided "as is".</b> Auction and item data come from Blizzard's Battle.net API and the other sources credited above, gathered automatically every hour. Prices change by the minute, and estimates (sales a day, drop rates, profits, deposits) are estimates: nothing here is a guarantee, and Blizzard and the other sources make none either.</p>
-    <p><b>Privacy.</b> This page asks for no account and collects no personal information. Blizzard's auction data names no sellers or buyers. Your choices on the page (ruleset, faction, look, filters) are kept only in your own browser's local storage, to remember them next time; clear your browser's site data to remove them. The service hosting the page may keep its own records of visits, under its own privacy policy.</p>
+    <p><b>Privacy.</b> This page asks for no account and collects no personal information. Blizzard's auction data names no sellers or buyers. Your choices on the page (ruleset, faction, style, filters) are kept only in your own browser's local storage, to remember them next time; clear your browser's site data to remove them. The service hosting the page may keep its own records of visits, under its own privacy policy.</p>
   </details>
 </footer>
 
@@ -2074,14 +2133,15 @@
     } catch (e) { showError("Loading", e); }
   })();
 
-  // ---- light / dark -----------------------------------------------------------
-  // Dark (the tooltip look) is the default; the choice is remembered on this device. The head
-  // script sets it before the first paint; charts drawn earlier take the new axis colours here.
-  function setLook(v) {
-    const light = v === "light";
-    if (light) document.documentElement.dataset.look = "light"; else delete document.documentElement.dataset.look;
-    document.querySelectorAll("#g-look button").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.v === "light") === light)));
-    try { localStorage.setItem("look", light ? "light" : "dark"); } catch { /* private window */ }
+  // ---- style and mode ---------------------------------------------------------
+  // Light or dark is the host's: Credible (or Publisher's own viewer) frames the page and sends the reader's mode
+  // as publisher:color-scheme, on load, on every change and when asked. The page answers
+  // publisher:color-scheme-applied, which tells the host it draws that mode itself, so the host stops holding the
+  // frame light. Standing alone, the system setting decides, and ?mode= fixes one for a preview or a screenshot.
+  // The style (Tome, Faction, Plain) is the reader's, kept on this device; Faction takes the faction picker's colours.
+  const root = document.documentElement;
+  const modeFixed = ["light", "dark"].includes(new URLSearchParams(location.search).get("mode"));
+  function recolour(redrawItem = true) {
     for (const ch of Object.values(Chart.instances ?? {})) {
       for (const sc of Object.values(ch.options.scales ?? {})) {
         if (sc.ticks) sc.ticks.color = css("--muted");
@@ -2090,11 +2150,42 @@
       if (ch.options.plugins?.legend?.labels) ch.options.plugins.legend.labels.color = css("--muted");
       ch.update("none");
     }
-    // The item charts' lines are the houses' and the look's colours: draw them again.
-    if (typeof currentItem !== "undefined" && currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
+    // The item charts' lines are the houses' and the style's colours: draw them again.
+    if (redrawItem && typeof currentItem !== "undefined" && currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
   }
-  document.querySelectorAll("#g-look button").forEach(b => b.addEventListener("click", () => setLook(b.dataset.v)));
-  setLook(document.documentElement.dataset.look === "light" ? "light" : "dark");
+  function setMode(mode) {
+    if (root.dataset.mode === mode) return;   // the same mode again redraws nothing
+    root.dataset.mode = mode;
+    recolour();
+  }
+  function setStyle(style) {
+    root.dataset.style = style;
+    document.getElementById("g-style").value = style;
+    try { localStorage.setItem("style", style); } catch { /* private window */ }
+    recolour();
+  }
+  // The faction handler redraws every tab itself, the item chart included.
+  function setSide(faction) {
+    root.dataset.side = faction === "Horde" || faction === "Alliance" ? faction : "All";
+    if (root.dataset.style === "faction") recolour(false);
+  }
+  document.getElementById("g-style").addEventListener("change", (ev) => {
+    if (["tome", "faction", "plain"].includes(ev.target.value)) setStyle(ev.target.value);
+  });
+  document.getElementById("g-style").value = root.dataset.style;
+  document.getElementById("g-faction").addEventListener("change", (ev) => setSide(ev.target.value));
+  if (window.parent !== window) {
+    addEventListener("message", (e) => {
+      const d = e.data;
+      if (e.source !== window.parent || !d || d.type !== "publisher:color-scheme" || !["light", "dark"].includes(d.mode)) return;
+      if (!modeFixed) setMode(d.mode);
+      e.source.postMessage({ type: "publisher:color-scheme-applied", mode: root.dataset.mode }, e.origin === "null" ? "*" : e.origin);
+    });
+    // The request carries nothing: it asks in case the host spoke before this page was listening.
+    window.parent.postMessage({ type: "publisher:color-scheme-request" }, location.ancestorOrigins?.[0] || "*");
+  } else if (!modeFixed) {
+    matchMedia("(prefers-color-scheme: light)").addEventListener("change", (q) => setMode(q.matches ? "light" : "dark"));
+  }
 </script>
 </body>
 </html>
