@@ -574,11 +574,14 @@ source: sales is forever.table('history.sales_estimates') extend {
   join_one: items with item_id
   join_one: houses with house_id
   join_one: tsm on tsm.item_id = item_id
+  #(doc) Blackwater listings that left priced half again over both faction houses: likely alt
+  #(doc) transfers, not sales (scripts/sales.py)
+  join_one: transfers is forever.table('history.sales_transfers') on transfers.data_at = data_at and transfers.house_id = house_id and transfers.item_id = item_id
 
   dimension:
     sale_date is data_at.day
-    #(doc) Units gone or partly sold, reposts left out
-    units_out is gone_units - reposted_units + partial_units
+    #(doc) Units gone or partly sold, reposts and likely alt transfers left out
+    units_out is gone_units - reposted_units + partial_units - ifnull(transfers.transfer_units, 0)
 
   measure:
     #(doc) Units that left the auction house: gone listings and shrunk stacks, including reposts
@@ -596,6 +599,8 @@ source: sales is forever.table('history.sales_estimates') extend {
     alliance_sold_per_day is units_out.sum() { where: houses.faction = 'Alliance' } / nullif(all(hours_covered), 0) * 24
     horde_sold_per_day is units_out.sum() { where: houses.faction = 'Horde' } / nullif(all(hours_covered), 0) * 24
     blackwater_sold_per_day is units_out.sum() { where: houses.faction = 'Blackwater' } / nullif(all(hours_covered), 0) * 24
+    #(doc) Likely alt transfers a day in the Blackwater house, apart from its sales
+    blackwater_transfers_per_day is transfers.transfer_units.sum() { where: houses.faction = 'Blackwater' } / nullif(all(hours_covered), 0) * 24
     #(doc) Share of eligible listings that disappeared
     gone_rate is gone_listings.sum() / nullif(eligible_listings.sum(), 0)
     #(doc) Share of gone listings that were reposted
@@ -630,7 +635,7 @@ source: sales is forever.table('history.sales_estimates') extend {
   view: faction_sales is {
     where: data_at > now - 7 days
     group_by: item_id
-    aggregate: alliance_sold_per_day, horde_sold_per_day, blackwater_sold_per_day
+    aggregate: alliance_sold_per_day, horde_sold_per_day, blackwater_sold_per_day, blackwater_transfers_per_day
     limit: 50000
   }
 

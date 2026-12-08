@@ -749,6 +749,10 @@
     const best = waitH == null ? option(24) : [24, 8, 2].map(option).reduce((a, o) => (o.lossEach < 0.9 * a.lossEach ? o : a));
     return { kind, vendorEach: vendorEach ?? 0, soldPerDay: known ? soldPerDay : null, waitH, ...best };
   }
+  // Blackwater's likely alt transfers, kept out of its sales, said beside them.
+  const bwTransfers = (r) => (r?.blackwater_transfers_per_day ?? 0) >= 0.05
+    ? `, plus about ${r.blackwater_transfers_per_day >= 10 ? Math.round(r.blackwater_transfers_per_day).toLocaleString() : r.blackwater_transfers_per_day.toFixed(1)} a day that look like alt transfers (priced half again over both faction houses), not counted`
+    : "";
   const waitText = (h) => h < 1 ? "under an hour" : h < 36 ? `about ${Math.round(h)} hour${Math.round(h) === 1 ? "" : "s"}` : `about ${Math.round(h / 24)} days`;
   // The deposit spelled out for a statement's closing note.
   function depositNote(plan, units, where) {
@@ -875,7 +879,7 @@
       const list = Math.min(bw ?? Infinity, x.price);
       const plan = listingPlan({ vendorEach: r.vendor_gold, house: "blackwater", listed: r.blackwater_listed ?? 0, soldPerDay: Math.max(r.blackwater_sold_per_day ?? 0, r[`${x.to}_sold_per_day`] ?? 0) });
       alone = row("List it in Blackwater yourself", `buy in ${buyer}, list in Blackwater at ${money(list)}${bw == null || x.price < bw ? ` (under the ${seller} price)` : ""} less 15%${plan.lossEach ? ", less expected deposit losses" : ""}`,
-        list * 0.85 - x.cost - plan.lossEach, `Blackwater: ${perDay(r.blackwater_sold_per_day)}`);
+        list * 0.85 - x.cost - plan.lossEach, `Blackwater: ${perDay(r.blackwater_sold_per_day)}${bwTransfers(r)}`);
     } else {
       alone = bw == null
         ? `<tr><td>Buy it in Blackwater instead<div class="hint" style="margin:0">Blackwater has none listed now: the alt is the only way to reach it</div></td><td class="num">–</td><td class="num">–</td><td></td></tr>`
@@ -961,7 +965,7 @@
         : x.capped
           ? `Blackwater asks ${money(x.bw)} (${Number(r.blackwater_listed).toLocaleString()} listed), but the ${other} house asks only ${money(x.theirs)}, so ${other} players buy from you only under that: list a little below it.`
           : `That is Blackwater's own price now (${Number(r.blackwater_listed).toLocaleString()} listed)${x.theirs != null ? `, under the ${other} house's ${money(x.theirs)}` : ""}.`),
-      `Who buys it: in Blackwater, ${perDay(r.blackwater_sold_per_day)}; in the ${other} house, ${perDay(r[`${ok}_sold_per_day`])}.`,
+      `Who buys it: in Blackwater, ${perDay(r.blackwater_sold_per_day)}${bwTransfers(r)}; in the ${other} house, ${perDay(r[`${ok}_sold_per_day`])}.`,
     ];
     return `<div class="controls" style="margin-bottom:8px">
         <label>Units <input type="number" class="x-n" data-key="${x.key}" min="1" max="10000" value="${n}"></label>
@@ -1365,7 +1369,7 @@
           ${[...r.venues].sort((a, b) => b.value - a.value).map(v => {
             const each = v.value - r.cost, chosen = v === r.venue;
             const what = v.where === "home" ? `${esc(v.house)}, your house${v.usual ? " (usual price: none listed now)" : ""}`
-              : v.where === "blackwater" ? `Blackwater${v.capped ? `, under the ${esc(v.other)} price` : ""}`
+              : v.where === "blackwater" ? `Blackwater${v.capped ? `, under the ${esc(v.other)} price` : ""}${(() => { const t = bwTransfers(craft.market?.get(r.product_item_id)); return t ? `<div class="hint" style="margin:0">${t.slice(2)}</div>` : ""; })()}`
               : `${esc(v.house)}, through your alt${craftAlt() ? "" : ' <span class="hint" style="margin:0">(tick "I have a character on the other side")</span>'}`;
             return `<tr><td>${what}${chosen ? ' <span class="badge">chosen</span>' : ""}</td><td class="num">${money(v.price)}</td>
               <td class="num">${Math.round(v.cut * 100)}%${v.fee ? ` + ${money(v.fee)} handoff` : ""}</td>

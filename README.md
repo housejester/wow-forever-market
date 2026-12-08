@@ -202,8 +202,18 @@ a day multiplies the profit by what sells a day (`sales -> faction_sales`, the l
 of the hourly sales estimates), capped by what the buying house has listed: your house's
 sales for the first trade; for the second, the larger of Blackwater's and the other
 faction's, since those are the buyers it is for (an upper bound: only some of them look in
-Blackwater). Below the trades, the
-Alliance against Horde price gaps.
+Blackwater). Below the trades, the Alliance against Horde price gaps.
+
+Blackwater's sales leave out likely alt transfers. Players pass items to a character on the
+other faction through Blackwater, often listed well above the market so nobody else buys
+first, and a listing that leaves that way is no demand. A buyer weighs Blackwater against
+their own faction's house, so a whole listing that left priced more than half again over
+both faction houses' 10th percentile that hour saves no buyer anything: the hourly sync
+counts it apart (`history.sales_transfers`, `scripts/sales.py`; the margin covers ordinary
+drift between houses and convenience buys, like a hunter restocking arrows in Booty Bay).
+Stacks sold in part, and items one faction house does not list, are not judged. The hours
+before 2026-12-08 were estimated once from each hour's totals
+(`scripts/backfill_transfers.py`). A trade's detail shows the transfers beside the sales.
 
 Professions: Earn and Professions: Level share a **Buy reagents in Blackwater too**
 option: each reagent comes from whichever of your house and the ruleset's Blackwater house
