@@ -321,6 +321,19 @@ npx wrangler secret put BNET_CLIENT_SECRET
 npx wrangler tail                      # watch it run
 ```
 
+## Moving the database
+
+`scripts/copy_database.py` copies the app's managed database from one Credible environment
+to another (staging's `forever` to the community-apps environment in production): every
+table with its key and column types, read through the source connection's SQL endpoint in
+pages under its 100,000-row cap, cast back to the table's own types, and merged into the
+target (keyed tables; the rest replaced). It checks each table's row count against the
+source's. `--since <time>` copies only the hours since a previous copy, and a rerun is safe.
+
+```
+python scripts/copy_database.py --to-cell production --to-org community --to-env community-apps
+```
+
 ## Run it yourself
 
 ```
