@@ -2,7 +2,7 @@
 
 A Credible data app for the World of Warcraft: Forever auction house, US region:
 price history for every listed item, the week's biggest risers and fallers, gold
-listed and traded by item class, Alliance vs Horde (and PvP vs Normal) prices, and
+listed and traded by item class, trades between your faction and Blackwater, and
 what to craft now: every recipe's cost and profit in each auction house, and the
 cheapest route to level a profession at today's prices.
 
@@ -159,6 +159,25 @@ from one call (it is in the links of `/data/wow/profession/index`) and re-fetche
 the catalog, a few thousand calls, five wago.tools tables and the classic-db dump,
 only when it differs
 from the loaded build.
+
+## Cross-faction
+
+Each ruleset has three auction houses: Alliance, Horde and Blackwater (Booty Bay,
+Gadgetzan, Everlook), the only one both factions can use. With your faction picked, the
+Cross-faction tab lists two trades through Blackwater:
+
+- **Buy in Blackwater, sell at home**: Blackwater's 10th-percentile price (a buyer pays no
+  cut) against your house's, less its 5% cut.
+- **Buy at home, list in Booty Bay**: your house's price against Blackwater's, less its 15%
+  cut, capped at what the other faction pays in its own house: their players buy from
+  Blackwater only under that. An item missing from Blackwater but dear on the other side
+  is the opening.
+
+Prices count only when at least three units are listed; a trade shows when it clears 1s and
+10% of its cost. Gold a day multiplies the profit by what the selling house sells a day
+(`sales -> faction_sales`, the last 7 days of the hourly sales estimates), capped by what the
+buying house has listed. The listing deposit is not counted yet. Below the trades, the
+Alliance against Horde price gaps.
 
 ## World events
 

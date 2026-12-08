@@ -97,6 +97,7 @@
   .badge { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--line);
            border-radius: 999px; padding: 0 7px; margin-left: 6px; font-weight: 400; }
   .err { background: color-mix(in srgb, var(--down) 14%, var(--card)); color: var(--down); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+  #t-xa th, #t-xb th { white-space: normal; vertical-align: bottom; }
   tr.gap td { height: 22px; padding: 0; border: 0; background: transparent; }
   /* Titles, tabs and panel frames for both looks */
   nav button { font-family: var(--head); letter-spacing: .02em; }
@@ -145,7 +146,7 @@
     <button role="tab" aria-selected="false" data-tab="crafting">Professions: Earn</button>
     <button role="tab" aria-selected="false" data-tab="leveling">Professions: Level</button>
     <button role="tab" aria-selected="false" data-tab="farming">Dungeons</button>
-    <button role="tab" aria-selected="false" data-tab="factions">Alliance vs Horde</button>
+    <button role="tab" aria-selected="false" data-tab="factions">Cross-faction</button>
   </nav>
 </header>
 
@@ -206,8 +207,24 @@
   <section id="tab-factions" hidden>
     <div class="controls">
       <label>Item class <select id="f-class"><option value="">All classes</option></select></label>
+      <span class="label" style="color:var(--muted);font-size:12px">Rank trades by</span>
+      <div class="chips" id="x-rank" role="group" aria-label="Rank trades by">
+        <button type="button" data-v="day" aria-pressed="true">Gold a day</button><button type="button" data-v="unit" aria-pressed="false">Profit each</button></div>
     </div>
     <div class="grid">
+      <div class="card span-12">
+        <h2 id="x-a-title">Buy in Blackwater, sell at home</h2>
+        <p class="hint" id="x-a-hint"></p>
+        <div class="scroll"><table id="t-xa"><thead><tr><th>Item</th><th class="num">Blackwater</th><th class="num">On the AH there</th><th class="num" id="x-a-home">Home</th>
+          <th class="num">Profit each</th><th class="num" id="x-a-sold">Sold a day here</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card span-12">
+        <h2 id="x-b-title">Buy at home, list in Booty Bay</h2>
+        <p class="hint" id="x-b-hint"></p>
+        <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Home</th><th class="num">Blackwater</th><th class="num" id="x-b-other">Other side</th>
+          <th class="num">List at</th><th class="num">Profit each</th><th class="num">Sold a day in Blackwater</th><th class="num" id="x-b-osold">Other side buys a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="span-12"><h2 style="font:700 16px var(--head);color:var(--head-ink);margin:8px 0 0">Alliance against Horde</h2></div>
       <div class="card kpi span-4"><div class="label">Cheaper on Alliance</div><div class="value Alliance" id="k-ally">–</div><div class="note" id="k-ally-n"></div></div>
       <div class="card kpi span-4"><div class="label">Cheaper on Horde</div><div class="value Horde" id="k-horde">–</div><div class="note" id="k-horde-n"></div></div>
       <div class="card kpi span-4"><div class="label">Typical Horde premium</div><div class="value" id="k-prem">–</div><div class="note">median of Horde price ÷ Alliance price − 1</div></div>
@@ -628,7 +645,7 @@
   async function loadFactions() {
     try {
       const sel = document.getElementById("f-class");
-      sel.addEventListener("change", drawFactions);
+      sel.addEventListener("change", () => { drawFactions(); drawTrades(); });
       const rules = await run("latest", "ruleset_prices");
       const vsNormal = (k) => median(rules.filter(r => r[k] > 0).map(r => r[k] / r.normal_price - 1));
       document.getElementById("k-pvp").innerHTML = signedPct(vsNormal("pvp_price"));
@@ -637,14 +654,92 @@
       await refreshFactions();
       const classes = [...new Set(factionRows.map(r => r.item_class).filter(Boolean))].sort();
       sel.innerHTML += classes.map(c => `<option>${esc(c)}</option>`).join("");
-    } catch (e) { showError("Alliance vs Horde", e); }
+    } catch (e) { showError("Cross-faction", e); }
   }
 
   async function refreshFactions() {
     const where = RULESETS.includes(scope) ? ` + { where: houses.ruleset = '${scope}' }` : "";
-    try { factionRows = await run("latest", `faction_prices${where}`); drawFactions(); }
-    catch (e) { showError("Alliance vs Horde", e); }
+    try {
+      const [rows, prices, sold] = await Promise.all([run("latest", `faction_prices${where}`),
+        RULESETS.includes(scope) ? run("latest", `trade_prices${where}`) : [],
+        RULESETS.includes(scope) ? run("sales", `faction_sales${where}`) : []]);
+      factionRows = rows;
+      const bySold = new Map(sold.map(r => [r.item_id, r]));
+      trade.rows = prices.map(r => ({ ...r, name: r.name ?? `Item ${r.item_id}`, ...(bySold.get(r.item_id) ?? {}) }));
+      drawFactions(); drawTrades();
+    } catch (e) { showError("Cross-faction", e); }
   }
+
+  // ---- trades through Blackwater, the one house both factions use --------------
+  // A: buy in Blackwater (buyers pay no cut), sell in your faction's house less its 5% cut.
+  // B: buy in your house, list in Blackwater less its 15% cut, at the lower of Blackwater's
+  //    price and what the other faction pays in its own house: they buy from Blackwater only
+  //    under that. Prices are each house's 10th percentile now, from at least MIN_LISTED units;
+  //    gold a day caps the units by what the selling house sells a day and what the buying
+  //    house has listed.
+  const trade = { rows: [], rank: "day" };
+  const TRADE_ROWS = 25, MIN_LISTED = 3, MIN_PROFIT = 0.01, MIN_MARGIN = 0.1;
+  function drawTrades() {
+    const home = ["Alliance", "Horde"].includes(faction()) ? faction() : null;
+    const other = home === "Horde" ? "Alliance" : "Horde";
+    const hk = home?.toLowerCase(), ok = other.toLowerCase();
+    const empty = (msg, cols) => `<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
+    document.getElementById("x-a-home").textContent = home ?? "Home";
+    document.getElementById("x-b-home").textContent = home ?? "Home";
+    document.getElementById("x-b-other").textContent = home ? other : "Other side";
+    document.getElementById("x-b-osold").textContent = home ? `${other} buys a day` : "Other side buys a day";
+    document.getElementById("x-a-hint").textContent = home
+      ? `Buy at Blackwater's 10th-percentile price (a buyer pays no cut) and list in the ${scope} ${home} house at its 10th percentile, less its 5% cut. Gold a day is the profit on what the ${home} house sells a day, up to what Blackwater has listed.`
+      : "";
+    document.getElementById("x-b-hint").textContent = home
+      ? `Buy at the ${home} house's 10th percentile and list in Blackwater (Booty Bay, Gadgetzan or Everlook) less its 15% cut, at the lower of Blackwater's price and the ${other} house's: ${other === "Alliance" ? "an Alliance" : "a Horde"} buyer only crosses over for less than their own house asks. With nothing in Blackwater, that ${other} price is the opening. Gold a day uses what Blackwater sells a day, so a trade with no Blackwater sales yet ranks low there; rank by profit each to see them.`
+      : "";
+    if (!RULESETS.includes(scope) || !home) {
+      const msg = !RULESETS.includes(scope) ? "Pick a ruleset above: each ruleset has its own Blackwater house." : "Pick Alliance or Horde above as your faction.";
+      document.querySelector("#t-xa tbody").innerHTML = empty(msg, 7);
+      document.querySelector("#t-xb tbody").innerHTML = empty(msg, 9);
+      return;
+    }
+    const cls = document.getElementById("f-class").value;
+    const rows = trade.rows.filter(r => !cls || r.item_class === cls);
+    const keep = (x) => x.profit >= MIN_PROFIT && x.profit >= MIN_MARGIN * x.cost;
+    const rank = (a, b) => trade.rank === "unit" ? b.profit - a.profit : (b.perDay - a.perDay) || (b.profit - a.profit);
+    const sold = (v) => v == null || v < 0.05 ? "–" : v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1);
+    const listed = (v) => v == null ? "–" : Number(v).toLocaleString();
+
+    const a = rows.filter(r => r.blackwater_p10 > 0 && r.blackwater_listed >= MIN_LISTED && r[`${hk}_p10`] > 0 && r[`${hk}_listed`] >= MIN_LISTED)
+      .map(r => {
+        const cost = r.blackwater_p10, price = r[`${hk}_p10`], profit = price * 0.95 - cost, perDaySold = r[`${hk}_sold_per_day`] ?? 0;
+        return { r, cost, price, profit, perDaySold, perDay: profit * Math.min(perDaySold, r.blackwater_listed) };
+      }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
+    document.querySelector("#t-xa tbody").innerHTML = a.map(x => `<tr><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
+        <td class="num">${listed(x.r.blackwater_listed)}</td><td class="num">${money(x.price)}</td><td class="num up">${money(x.profit)}</td>
+        <td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>`).join("")
+      || empty("Nothing costs less in Blackwater than it sells for here, after the cut.", 7);
+
+    const b = rows.filter(r => r[`${hk}_p10`] > 0 && r[`${hk}_listed`] >= MIN_LISTED
+        && ((r.blackwater_p10 > 0 && r.blackwater_listed >= MIN_LISTED) || (r[`${ok}_p10`] > 0 && r[`${ok}_listed`] >= MIN_LISTED)))
+      .map(r => {
+        const bw = r.blackwater_listed >= MIN_LISTED ? r.blackwater_p10 : null, theirs = r[`${ok}_listed`] >= MIN_LISTED ? r[`${ok}_p10`] : null;
+        const cost = r[`${hk}_p10`], price = Math.min(bw ?? Infinity, theirs ?? Infinity), profit = price * 0.85 - cost;
+        const perDaySold = r.blackwater_sold_per_day ?? 0;
+        return { r, bw, theirs, cost, price, profit, perDaySold, perDay: profit * Math.min(perDaySold, r[`${hk}_listed`]), capped: theirs != null && (bw == null || theirs < bw) };
+      }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
+    document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
+        <td class="num">${x.bw == null ? '<span class="hint" style="margin:0">none listed</span>' : money(x.bw)}</td>
+        <td class="num">${x.theirs == null ? "–" : money(x.theirs)}</td>
+        <td class="num">${money(x.price)}${x.capped ? ' <span class="badge" title="The other faction pays less than Blackwater asks, so their price sets yours">their price</span>' : ""}</td>
+        <td class="num up">${money(x.profit)}</td><td class="num">${sold(x.perDaySold)}</td><td class="num">${sold(x.r[`${ok}_sold_per_day`])}</td>
+        <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>`).join("")
+      || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 9);
+  }
+  document.getElementById("x-rank").addEventListener("click", (ev) => {
+    const v = ev.target.closest("button")?.dataset.v;
+    if (!v) return;
+    trade.rank = v;
+    for (const btn of document.querySelectorAll("#x-rank button")) btn.setAttribute("aria-pressed", String(btn.dataset.v === v));
+    drawTrades();
+  });
 
   function drawFactions() {
     const cls = document.getElementById("f-class").value;
@@ -1349,7 +1444,7 @@
     } catch (e) { cell.innerHTML = ""; showError("Dungeons", e); }
   }
 
-  // The faction refreshes every tab that reads one house (Alliance vs Horde compares them).
+  // The faction refreshes every tab that reads one house, and picks the home side of Cross-faction's trades.
   document.getElementById("g-faction").addEventListener("change", (ev) => {
     if (![...FACTIONS, "All factions"].includes(ev.target.value)) return;
     gFaction = ev.target.value;
@@ -1359,6 +1454,7 @@
     if (loaded.crafting) refreshCrafting();
     if (loaded.leveling) refreshLeveling();
     if (loaded.farming) refreshFarming();
+    if (loaded.factions) drawTrades();
     if (currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
   });
 

@@ -74,6 +74,11 @@ source: latest is forever.table('latest_market') extend {
     blackwater_price is median_gold.avg() { where: houses.faction = 'Blackwater' }
     alliance_listed is quantity.sum() { where: houses.faction = 'Alliance' }
     horde_listed is quantity.sum() { where: houses.faction = 'Horde' }
+    blackwater_listed is quantity.sum() { where: houses.faction = 'Blackwater' }
+    #(doc) 10th-percentile price in each faction's house, gold: with a ruleset picked, one house each
+    alliance_p10 is p10_gold.avg() { where: houses.faction = 'Alliance' }
+    horde_p10 is p10_gold.avg() { where: houses.faction = 'Horde' }
+    blackwater_p10 is p10_gold.avg() { where: houses.faction = 'Blackwater' }
     #(doc) Horde median over Alliance median, minus 1: positive = cheaper on Alliance
     horde_premium is horde_price / nullif(alliance_price, 0) - 1
     normal_price is median_gold.avg() { where: houses.ruleset = 'Normal' }
@@ -131,6 +136,16 @@ source: latest is forever.table('latest_market') extend {
     group_by: item_id, items.name, items.item_class, items.quality
     aggregate: alliance_price, horde_price, blackwater_price, horde_premium, alliance_listed, horde_listed
     having: alliance_listed >= 20 and horde_listed >= 20
+    limit: 50000
+  }
+
+  #(doc) Each item's 10th-percentile price and units listed in each of a ruleset's three houses
+  #(doc) now, for trades through the Blackwater (neutral) house: the only one both factions use.
+  #(doc) Refine with where: houses.ruleset = 'Normal'; across rulesets the prices average.
+  view: trade_prices is {
+    where: is_house
+    group_by: item_id, items.name, items.item_class, items.quality
+    aggregate: alliance_p10, horde_p10, blackwater_p10, alliance_listed, horde_listed, blackwater_listed
     limit: 50000
   }
 
@@ -532,6 +547,10 @@ source: sales is forever.table('history.sales_estimates') extend {
     #(doc) units_sold per day over every hour the query covers (not just the hours this
     #(doc) item had rows), so items seen only now and then are not inflated
     sold_per_day_est is units_sold / nullif(all(hours_covered), 0) * 24
+    #(doc) Estimated units sold per day in each faction's house, over every hour the query covers
+    alliance_sold_per_day is units_out.sum() { where: houses.faction = 'Alliance' } / nullif(all(hours_covered), 0) * 24
+    horde_sold_per_day is units_out.sum() { where: houses.faction = 'Horde' } / nullif(all(hours_covered), 0) * 24
+    blackwater_sold_per_day is units_out.sum() { where: houses.faction = 'Blackwater' } / nullif(all(hours_covered), 0) * 24
     #(doc) Share of eligible listings that disappeared
     gone_rate is gone_listings.sum() / nullif(eligible_listings.sum(), 0)
     #(doc) Share of gone listings that were reposted
@@ -558,6 +577,15 @@ source: sales is forever.table('history.sales_estimates') extend {
       repost_rate
     having: tsm_sold_per_day > 0
     order_by: tsm_sold_per_day desc
+    limit: 50000
+  }
+
+  #(doc) Each item's estimated units sold per day in each faction's house over the last 7 days.
+  #(doc) Refine with where: houses.ruleset = 'Normal'.
+  view: faction_sales is {
+    where: data_at > now - 7 days
+    group_by: item_id
+    aggregate: alliance_sold_per_day, horde_sold_per_day, blackwater_sold_per_day
     limit: 50000
   }
 
