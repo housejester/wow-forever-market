@@ -215,14 +215,14 @@
       <div class="card span-12">
         <h2 id="x-a-title">Buy in Blackwater, sell at home</h2>
         <p class="hint" id="x-a-hint"></p>
-        <div class="scroll"><table id="t-xa"><thead><tr><th>Item</th><th class="num">Blackwater</th><th class="num">On the AH there</th><th class="num" title="Share of the last 7 days' hours Blackwater had any listed, and how many on average then">In stock, last 7 days</th><th class="num" id="x-a-home">Home</th>
-          <th class="num">Profit each</th><th class="num" id="x-a-sold">Sold a day here</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+        <div class="scroll"><table id="t-xa"><thead><tr><th>Item</th><th class="num">Buy in Blackwater</th><th class="num">Listed in Blackwater</th><th class="num" title="Share of the last 7 days' hours Blackwater had any listed, and how many on average then">Blackwater stock, last 7 days</th><th class="num" id="x-a-home">Sell at home</th>
+          <th class="num">Profit each</th><th class="num" id="x-a-sold">Home sells a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card span-12">
         <h2 id="x-b-title">Buy at home, list in Blackwater</h2>
         <p class="hint" id="x-b-hint"></p>
-        <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Home</th><th class="num">Blackwater</th><th class="num" id="x-b-other">Other side</th>
-          <th class="num">List at</th><th class="num">Profit each</th><th class="num">Sold a day in Blackwater</th><th class="num" id="x-b-osold">Other side buys a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+        <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Buy at home</th><th class="num">Blackwater price</th><th class="num" id="x-b-other">Other side's price</th>
+          <th class="num">List in Blackwater at</th><th class="num">Profit each</th><th class="num">Blackwater sells a day</th><th class="num" id="x-b-osold">Other side buys a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="span-12"><h2 style="font:700 16px var(--head);color:var(--head-ink);margin:8px 0 0">Alliance against Horde</h2></div>
       <div class="card kpi span-4"><div class="label">Cheaper on Alliance</div><div class="value Alliance" id="k-ally">–</div><div class="note" id="k-ally-n"></div></div>
@@ -685,16 +685,17 @@
   // is no plan. Gold a day caps the units by the buying house's listings and, for A, what your
   // house sells a day; for B, the larger of Blackwater's sales and the other faction's (the
   // buyers B is for; an upper bound, since only some of them look in Blackwater).
-  const trade = { rows: [], rank: "day" };
+  const trade = { rows: [], rank: "day", open: null, units: {}, shown: new Map() };
   const TRADE_ROWS = 25, MIN_LISTED = 3, MIN_PROFIT = 0.01, MIN_MARGIN = 0.1, MIN_IN_STOCK = 0.5;
   function drawTrades() {
     const home = ["Alliance", "Horde"].includes(faction()) ? faction() : null;
     const other = home === "Horde" ? "Alliance" : "Horde";
     const hk = home?.toLowerCase(), ok = other.toLowerCase();
     const empty = (msg, cols) => `<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
-    document.getElementById("x-a-home").textContent = home ?? "Home";
-    document.getElementById("x-b-home").textContent = home ?? "Home";
-    document.getElementById("x-b-other").textContent = home ? other : "Other side";
+    document.getElementById("x-a-home").textContent = home ? `Sell in ${home}` : "Sell at home";
+    document.getElementById("x-a-sold").textContent = home ? `${home} sells a day` : "Home sells a day";
+    document.getElementById("x-b-home").textContent = home ? `Buy in ${home}` : "Buy at home";
+    document.getElementById("x-b-other").textContent = home ? `${other} price` : "Other side's price";
     document.getElementById("x-b-osold").textContent = home ? `${other} buys a day` : "Other side buys a day";
     document.getElementById("x-a-hint").textContent = home
       ? `Buy at Blackwater's 10th-percentile price (a buyer pays no cut) and list in the ${scope} ${home} house at its 10th percentile, less its 5% cut. Only items Blackwater had listed in at least half of the last week's hours: stock there now and then is no plan. Gold a day is the profit on what the ${home} house sells a day, up to what Blackwater has listed now.`
@@ -719,12 +720,15 @@
         && r[`${hk}_p10`] > 0 && r[`${hk}_listed`] >= MIN_LISTED)
       .map(r => {
         const cost = r.blackwater_p10, price = r[`${hk}_p10`], profit = price * 0.95 - cost, perDaySold = r[`${hk}_sold_per_day`] ?? 0;
-        return { r, cost, price, profit, perDaySold, perDay: profit * Math.min(perDaySold, r.blackwater_listed) };
+        const units = Math.min(perDaySold, r.blackwater_listed);
+        return { kind: "a", key: `a:${r.item_id}`, r, cost, price, profit, perDaySold, units, perDay: profit * units };
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
-    document.querySelector("#t-xa tbody").innerHTML = a.map(x => `<tr><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
+    const ctx = { home, other, hk, ok };
+    document.querySelector("#t-xa tbody").innerHTML = a.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
         <td class="num">${listed(x.r.blackwater_listed)}</td><td class="num">${Math.round(100 * x.r.bw_in_stock)}%${x.r.bw_listed_avg != null ? ` · about ${Math.round(x.r.bw_listed_avg).toLocaleString()}` : ""}</td>
         <td class="num">${money(x.price)}</td><td class="num up">${money(x.profit)}</td>
-        <td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>`).join("")
+        <td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
+        (trade.open === x.key ? `<tr class="shop"><td colspan="8">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
       || empty("Nothing reliably stocked in Blackwater costs less there than it sells for here, after the cut.", 8);
 
     const b = rows.filter(r => r[`${hk}_p10`] > 0 && r[`${hk}_listed`] >= MIN_LISTED
@@ -733,15 +737,72 @@
         const bw = r.blackwater_listed >= MIN_LISTED ? r.blackwater_p10 : null, theirs = r[`${ok}_listed`] >= MIN_LISTED ? r[`${ok}_p10`] : null;
         const cost = r[`${hk}_p10`], price = Math.min(bw ?? Infinity, theirs ?? Infinity), profit = price * 0.85 - cost;
         const perDaySold = r.blackwater_sold_per_day ?? 0, demand = Math.max(perDaySold, r[`${ok}_sold_per_day`] ?? 0);
-        return { r, bw, theirs, cost, price, profit, perDaySold, perDay: profit * Math.min(demand, r[`${hk}_listed`]), capped: theirs != null && (bw == null || theirs < bw) };
+        const units = Math.min(demand, r[`${hk}_listed`]);
+        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, price, profit, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
-    document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
+    document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
         <td class="num">${x.bw == null ? '<span class="hint" style="margin:0">none listed</span>' : money(x.bw)}</td>
         <td class="num">${x.theirs == null ? "–" : money(x.theirs)}</td>
         <td class="num">${money(x.price)}${x.capped ? ' <span class="badge" title="The other faction pays less than Blackwater asks, so their price sets yours">their price</span>' : ""}</td>
         <td class="num up">${money(x.profit)}</td><td class="num">${sold(x.perDaySold)}</td><td class="num">${sold(x.r[`${ok}_sold_per_day`])}</td>
-        <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>`).join("")
+        <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
+        (trade.open === x.key ? `<tr class="shop"><td colspan="9">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
       || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 9);
+    trade.shown = new Map([...a, ...b].map(x => [x.key, x]));
+  }
+
+  // One trade spelled out: where to buy and where to list, the auction house's cut, and the
+  // profit on a number of units (a day's worth by default), with the stock and sales behind it.
+  function tradeDetail(x, { home, other, hk, ok }) {
+    const n = trade.units[x.key] ?? Math.max(1, Math.round(x.units || 1));
+    const cut = x.kind === "a" ? 0.05 : 0.15;
+    const gross = x.price * n, fee = gross * cut, net = gross - fee, spend = x.cost * n, profit = net - spend;
+    const sell = x.kind === "a" ? `the ${scope} ${home} auction house` : "Blackwater", buy = x.kind === "a" ? "Blackwater" : `the ${scope} ${home} auction house`;
+    const perDay = (v) => v == null || v < 0.05 ? "no sales seen in the last week" : `about ${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1)} sold a day`;
+    const paren = (v, bold) => `<span class="paren">${bold ? "<b>" : ""}(${moneyExact(v)})${bold ? "</b>" : ""}</span>`;
+    const r = x.r, bwTowns = "Booty Bay, Gadgetzan or Everlook";
+    const steps = x.kind === "a" ? [
+      `At a Blackwater auctioneer (${bwTowns}), buy ${n.toLocaleString()} at up to ${money(x.cost)} each. Blackwater has ${Number(r.blackwater_listed).toLocaleString()} listed now, and had some listed in ${Math.round(100 * r.bw_in_stock)}% of the last week's hours${r.bw_listed_avg != null ? `, about ${Math.round(r.bw_listed_avg).toLocaleString()} at a time` : ""}.`,
+      `List them in the ${scope} ${home} auction house at about ${money(x.price)} each. It has ${Number(r[`${hk}_listed`]).toLocaleString()} listed now; ${perDay(r[`${hk}_sold_per_day`])}.`,
+    ] : [
+      `Buy ${n.toLocaleString()} in the ${scope} ${home} auction house at up to ${money(x.cost)} each (${Number(r[`${hk}_listed`]).toLocaleString()} listed now).`,
+      `At a Blackwater auctioneer (${bwTowns}), list them at about ${money(x.price)} each. ` + (x.bw == null
+        ? `Blackwater has none listed${x.theirs != null ? `; the ${other} house asks ${money(x.theirs)} (${Number(r[`${ok}_listed`]).toLocaleString()} listed), so ${other} players buy from you only under that: list a little below it` : ""}.`
+        : x.capped
+          ? `Blackwater asks ${money(x.bw)} (${Number(r.blackwater_listed).toLocaleString()} listed), but the ${other} house asks only ${money(x.theirs)}, so ${other} players buy from you only under that: list a little below it.`
+          : `That is Blackwater's own price now (${Number(r.blackwater_listed).toLocaleString()} listed)${x.theirs != null ? `, under the ${other} house's ${money(x.theirs)}` : ""}.`),
+      `Who buys it: in Blackwater, ${perDay(r.blackwater_sold_per_day)}; in the ${other} house, ${perDay(r[`${ok}_sold_per_day`])}.`,
+    ];
+    return `<div class="controls" style="margin-bottom:8px">
+        <label>Units <input type="number" class="x-n" data-key="${x.key}" min="1" max="10000" value="${n}"></label>
+        <span class="hint" style="margin:0">${x.kind === "a" ? `Buy in Blackwater, sell in ${home}` : `Buy in ${home}, sell in Blackwater`} · ${esc(r.name)} · ${scope}</span></div>
+      <ol style="margin:0 0 10px 18px;padding:0">${steps.map(t => `<li style="margin:2px 0">${t}</li>`).join("")}</ol>
+      <div class="scroll"><table><thead><tr><th>Line</th><th>Where</th><th class="num">Qty</th><th class="num">Each</th><th class="num">Amount</th><th class="num"></th></tr></thead><tbody>
+        <tr><td>Sale: ${itemLink(r)} <span class="hint" style="margin:0">10th percentile there now</span></td><td>${x.kind === "a" ? home : "Blackwater"}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.price)}</td><td class="num">${moneyExact(gross)}</td><td></td></tr>
+        <tr class="sub"><td colspan="4">Less ${sell}'s cut, ${Math.round(cut * 100)}%</td><td class="num">${paren(fee)}</td><td></td></tr>
+        <tr><td colspan="5"><b>You receive</b></td><td class="num"><b>${moneyExact(net)}</b></td></tr>
+        <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
+        <tr class="sub"><td>Buy: ${itemLink(r)} <span class="hint" style="margin:0">10th percentile there now</span></td><td>${x.kind === "a" ? "Blackwater" : home}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.cost)}</td><td class="num">${paren(spend)}</td><td></td></tr>
+        <tr><td colspan="5"><b>Less what you pay in ${buy}</b></td><td class="num">${paren(spend, true)}</td></tr>
+        <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td></tr>
+      </tbody></table></div>
+      <p class="hint" style="margin:8px 0 0">Prices are each house's 10th percentile now: buying many climbs past it, and a big listing pushes the selling price down. The listing deposit is not counted yet.</p>`;
+  }
+  for (const id of ["t-xa", "t-xb"]) {
+    const body = document.querySelector(`#${id} tbody`);
+    body.addEventListener("click", (ev) => {
+      if (ev.target.closest("a.item, input")) return;
+      const tr = ev.target.closest("tr.craft");
+      if (!tr) return;
+      trade.open = trade.open === tr.dataset.key ? null : tr.dataset.key;
+      drawTrades();
+    });
+    body.addEventListener("change", (ev) => {
+      const input = ev.target.closest("input.x-n");
+      if (!input) return;
+      trade.units[input.dataset.key] = Math.max(1, Math.min(10000, Math.floor(Number(input.value) || 1)));
+      drawTrades();
+    });
   }
   document.getElementById("x-rank").addEventListener("click", (ev) => {
     const v = ev.target.closest("button")?.dataset.v;
