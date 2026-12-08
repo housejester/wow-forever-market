@@ -309,6 +309,8 @@
       <label id="l-days-label" hidden>Auction house sales over <input type="number" id="l-days" min="1" max="30" value="3"> days</label>
       <label><input type="checkbox" id="l-vendor" checked> Patterns sold by vendors</label>
       <label title="Each reagent from whichever of this house and the Blackwater house is cheaper"><input type="checkbox" id="l-bw"> Buy reagents in Blackwater too</label>
+      <label title="When what you make goes to the auction house">Sell <select id="l-sellwhere"><option value="best" selected>where it pays most</option><option value="home">at home only</option></select></label>
+      <label title="Then a product can also go to the other faction's house, handed over in Blackwater at the break-even price"><input type="checkbox" id="l-alt"> I have a character on the other side</label>
       <label>Other patterns <select id="l-other"><option value="ah" selected>If on the auction house here</option><option value="any">Any (drops, quests, unknown)</option><option value="none">None</option></select></label>
     </div>
     <div class="grid">
@@ -1063,13 +1065,13 @@
   // craft; sales a day are the house it sells in (estimates, last 7 days), else TSM's region.
   const craftAlt = () => document.getElementById("c-alt").checked;
   const sellWhere = () => document.getElementById("c-sellwhere").value;
-  function venues(r, m) {
+  function venues(r, m, hasMarket) {
     const units = r.units_made || 1, hk = String(r.faction ?? "").toLowerCase(), out = [];
     const st = m?.stock?.[hk];
     let homeP = r.product_price, usual = false;
     if (!(homeP > 0) && st && st.share >= MIN_IN_STOCK && st.p10 > 0) { homeP = st.p10; usual = true; }
     if (homeP > 0) out.push({ where: "home", house: r.faction, price: homeP, usual, cut: hk === "blackwater" ? 0.15 : 0.05, fee: 0,
-      listed: usual ? 0 : r.product_listed ?? 0, sold: craft.market ? m?.[`${hk}_sold_per_day`] ?? 0 : r.sold_per_day });
+      listed: usual ? 0 : r.product_listed ?? 0, sold: hasMarket ? m?.[`${hk}_sold_per_day`] ?? 0 : r.sold_per_day });
     if (m && (hk === "alliance" || hk === "horde")) {
       const ok = hk === "horde" ? "alliance" : "horde", other = ok === "horde" ? "Horde" : "Alliance";
       const bw = m.blackwater_listed >= MIN_LISTED ? m.blackwater_p10 : null, theirs = m[`${ok}_listed`] >= MIN_LISTED ? m[`${ok}_p10`] : null;
@@ -1084,8 +1086,8 @@
     for (const v of out) v.value = (v.price * (1 - v.cut) - v.fee) * units;   // one craft's product, before reagents
     return out;
   }
-  function adoptVenue(r) {
-    const vs = venues(r, craft.market?.get(r.product_item_id));
+  function adoptVenue(r, market = craft.market) {
+    const vs = venues(r, market?.get(r.product_item_id), !!market);
     const usable = vs.filter(v => !v.needsAlt || craftAlt());
     const pick = sellWhere() === "home" ? usable.find(v => v.where === "home") : usable.reduce((a, v) => (!a || v.value > a.value ? v : a), null);
     if (!pick) return { ...r, sale_value: null };
@@ -1133,19 +1135,26 @@
         setCraftRows();
         if (loaded.crafting) drawCrafts();
         if (loaded.leveling && level.rawRecipes) {
-          level.recipes = level.rawRecipes.map(adoptCraft); level.lines = level.rawLines.map(adoptLine);
+          setLevelRecipes(); level.lines = level.rawLines.map(adoptLine);
           drawRoute();
         }
       });
     }
   }
+  // Where to sell and the alt: one setting each, shown on Earn and on Level.
   {
-    const where = document.getElementById("c-sellwhere"), alt = document.getElementById("c-alt");
-    if (["best", "home"].includes(store.get("sellwhere", "best"))) where.value = store.get("sellwhere", "best");
-    alt.checked = store.get("alt", "0") === "1";
-    const changed = () => { store.set("sellwhere", where.value); store.set("alt", alt.checked ? "1" : "0"); setCraftRows(); if (loaded.crafting) drawCrafts(); };
-    where.addEventListener("change", changed);
-    alt.addEventListener("change", changed);
+    const wheres = ["c-sellwhere", "l-sellwhere"].map(id => document.getElementById(id)), alts = ["c-alt", "l-alt"].map(id => document.getElementById(id));
+    const savedWhere = ["best", "home"].includes(store.get("sellwhere", "best")) ? store.get("sellwhere", "best") : "best";
+    for (const w of wheres) w.value = savedWhere;
+    for (const a of alts) a.checked = store.get("alt", "0") === "1";
+    const changed = (src) => {
+      for (const w of wheres) w.value = src.tagName === "SELECT" ? src.value : w.value;
+      for (const a of alts) a.checked = src.type === "checkbox" ? src.checked : a.checked;
+      store.set("sellwhere", wheres[0].value); store.set("alt", alts[0].checked ? "1" : "0");
+      setCraftRows(); if (loaded.crafting) drawCrafts();
+      if (loaded.leveling && level.rawRecipes) { setLevelRecipes(); drawRoute(); }
+    };
+    for (const el of [...wheres, ...alts]) el.addEventListener("change", () => changed(el));
   }
   for (const id of ["c-barter", "c-rep"]) {
     const sel = document.getElementById(id);
@@ -1365,6 +1374,12 @@
     await refreshLeveling();
   }
 
+  // What a recipe's product brings on the auction house: where it pays most, as on Earn, in
+  // the route's house. A recipe with no auction price anywhere keeps its vendor value.
+  function setLevelRecipes() {
+    level.recipes = level.rawRecipes.map(adoptCraft).map(r => adoptVenue({ ...r, faction: levelFaction() }, level.market));
+  }
+
   async function refreshLeveling() {
     const prof = document.getElementById("l-prof").value;
     if (![...document.getElementById("l-prof").options].some(o => o.value === prof)) return;
@@ -1372,11 +1387,11 @@
     const key = where;
     level.key = key;
     try {
-      const [recipes, lines, ranks] = await Promise.all([run("craft", `leveling + { where: ${where} }`), run("craft", `shopping_list + { where: ${where}; limit: 20000 }`),
-        run("profession_ranks", `ranks + { where: profession = '${prof}' }`).catch(() => [])]);
+      const [recipes, lines, ranks, market] = await Promise.all([run("craft", `leveling + { where: ${where} }`), run("craft", `shopping_list + { where: ${where}; limit: 20000 }`),
+        run("profession_ranks", `ranks + { where: profession = '${prof}' }`).catch(() => []), rulesetMarket(levelRuleset()).catch(() => null)]);
       if (level.key !== key) return;
-      level.rawRecipes = recipes; level.rawLines = lines;
-      level.recipes = recipes.map(adoptCraft); level.lines = lines.map(adoptLine); level.ranks = ranks; level.open = null; level.crafts = {};
+      level.rawRecipes = recipes; level.rawLines = lines; level.market = market?.byItem ?? null;
+      setLevelRecipes(); level.lines = lines.map(adoptLine); level.ranks = ranks; level.open = null; level.crafts = {};
       drawRoute();
     } catch (e) { showError("Professions: Level", e); }
   }
@@ -1400,7 +1415,10 @@
       const ahBack = r.product_item_id == null ? 0 : Math.max(r.sale_value ?? 0, vendorBack);
       const shownBack = opts.sell === "none" ? 0 : opts.sell === "ah" ? ahBack : vendorBack;
       // Sell as you go: this house's share of the region's sales over the days set, in crafts.
-      const ahCap = sell ? (r.sold_per_day ?? 0) / HOUSES * opts.days / (r.units_made || 1) : 0;
+      // Sell as you go: up to that many days of the selling house's sales (estimates, when the
+      // ruleset's sales loaded; else TSM's region figure shared over the houses).
+      const perDay = level.market ? (r.sold_per_day ?? 0) : (r.sold_per_day_tsm ?? r.sold_per_day ?? 0) / HOUSES;
+      const ahCap = sell ? perDay * opts.days / (r.units_made || 1) : 0;
       // Unknown sources count from yellow: nothing says when they can be learned.
       const start = Math.max(1, r.learn_skill ?? r.yellow_skill);
       // The points it could cover in this range: its learning cost's first spread.
@@ -1539,16 +1557,18 @@
     const where = `${prof} ${from}–${to}, ${levelRuleset()} · ${levelFaction()}${faction() ? "" : " (pick a ruleset and faction above)"}`;
     const learnNote = ` · plus ${moneyText(learn)} to learn ${used.length} recipes${unpricedLearn ? ` (${unpricedLearn} patterns not for sale here)` : ""}` +
       (ranksNeeded.length ? ` and ${moneyText(training)} to train ${ranksNeeded.map(k => k.name).join(", ")}` : "");
+    const away = (opts.sell === "ah" || opts.mode === "sell") ? steps.filter(st => st.r.venue && st.r.venue.where !== "home" && st.r.ahBack > st.r.vendorBack).length : 0;
+    const awayNote = away ? ` · ${away} step${away > 1 ? "s" : ""} sell${away > 1 ? "" : "s"} in Blackwater or through your alt` : "";
     if (opts.mode === "sell") {
       const net = total - back, onAh = steps.reduce((a, st) => a + st.ahCrafts * st.r.ahBack, 0);
       document.getElementById("k-lcost-label").textContent = "Net cost after selling";
       document.getElementById("k-lcost").textContent = !steps.length ? "–" : net < 0 ? `+${moneyText(-net)} profit` : moneyText(net);
-      document.getElementById("k-lcost-n").textContent = `${where} · buy ${moneyText(total)} of reagents, about ${moneyText(back)} comes back (${moneyText(onAh)} on the auction house)${learnNote}`;
+      document.getElementById("k-lcost-n").textContent = `${where} · buy ${moneyText(total)} of reagents, about ${moneyText(back)} comes back (${moneyText(onAh)} on the auction house)${awayNote}${learnNote}`;
     } else {
       document.getElementById("k-lcost-label").textContent = "Reagents to buy";
       document.getElementById("k-lcost").textContent = !steps.length ? "–" : moneyText(total);
       document.getElementById("k-lcost-n").textContent = where + learnNote +
-        (opts.sell === "none" ? "" : ` · about ${moneyText(back)} comes back selling what you make`);
+        (opts.sell === "none" ? "" : ` · about ${moneyText(back)} comes back selling what you make${awayNote}`);
     }
     document.getElementById("k-lcrafts").textContent = crafts.toLocaleString();
     document.getElementById("k-lcrafts-n").textContent = gaps.length
@@ -1622,7 +1642,10 @@
         <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
         <td class="num ${onAh(x) && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("")}
       <tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
-      ${back > 0 ? `<tr><td colspan="4">Comes back from what you make</td><td class="num">${money(back)}</td><td></td></tr>` : ""}
+      ${back > 0 ? `<tr><td colspan="4">Comes back from what you make${(opts.sell === "ah" || opts.mode === "sell") && r.venue && r.ahBack > r.vendorBack
+          ? `<div class="hint" style="margin:0">on the auction house ${r.venue.where === "home" ? `in your house${r.venue.usual ? " (usual price: none listed now)" : ""}`
+            : r.venue.where === "blackwater" ? `in Blackwater${r.venue.capped ? `, under the ${esc(r.venue.other)} price` : ""}, less its 15% cut`
+            : `in ${esc(r.venue.house)} through your alt, after a break-even handoff in Blackwater`}: ${money(r.venue.price)} each</div>` : ""}</td><td class="num">${money(back)}</td><td></td></tr>` : ""}
       </tbody></table>`;
     cell.querySelector("#l-n").addEventListener("change", (ev) => {
       level.crafts[key] = Math.max(1, Math.min(5000, Math.floor(Number(ev.target.value) || 1)));

@@ -170,6 +170,12 @@ the catalog, a few thousand calls, five wago.tools tables and the classic-db dum
 only when it differs
 from the loaded build.
 
+What you make, when it goes to the auction house, sells where it pays most, as on
+Professions: Earn: the two tabs share the **Sell** and **I have a character on the other
+side** settings, and the **Buy reagents in Blackwater too** one. Sell as you go caps each step
+at that many days of the selling house's own estimated sales; a step's detail says where
+its product sells.
+
 ## Cross-faction
 
 Each ruleset has three auction houses: Alliance, Horde and Blackwater (Booty Bay,
