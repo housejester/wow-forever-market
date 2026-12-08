@@ -730,18 +730,24 @@
   // the neutral Blackwater house 75% / 150% / 300%.
   const DEPOSIT_RATES = { faction: { 2: 0.05, 8: 0.20, 24: 0.60 }, blackwater: { 2: 0.75, 8: 1.50, 24: 3.00 } };
   // How long a listing at the 10th percentile likely waits: the tenth of the listed units
-  // priced under it, plus its own, at the house's sales a day. The shortest duration that
-  // covers the wait; past 24 hours, each expected relist loses one deposit. With no sales seen
-  // there is no estimate, and no expected loss is counted (only the deposit at risk is shown).
+  // priced under it, plus its own, at the house's sales a day. Sales arrive at random, so a
+  // listing of H hours against a wait of W expires with chance e^(-H/W), and a run of relists
+  // loses p/(1-p) deposits on average. The duration with the smallest expected loss is used,
+  // preferring the longest when they are close.
+  // With no sales seen there is no estimate, and no loss is counted (the deposit at risk is shown).
   function listingPlan({ vendorEach, house, listed, soldPerDay, units = 1 }) {
     const kind = String(house).toLowerCase() === "blackwater" ? "blackwater" : "faction";
     const known = soldPerDay != null && soldPerDay >= 0.05;
     const waitH = known ? (0.1 * (listed ?? 0) + units) / soldPerDay * 24 : null;
-    const hours = waitH == null ? 24 : [2, 8, 24].find(h => h >= waitH) ?? 24;
-    const rate = DEPOSIT_RATES[kind][hours];
-    const depositEach = Math.max(0.0001 / Math.max(units, 1), (vendorEach ?? 0) * rate);
-    const relists = waitH == null ? null : Math.max(0, Math.ceil(waitH / hours) - 1);
-    return { kind, hours, rate, vendorEach: vendorEach ?? 0, soldPerDay: known ? soldPerDay : null, waitH, depositEach, relists, lossEach: relists ? relists * depositEach : 0 };
+    const deposit = (h) => Math.max(0.0001 / Math.max(units, 1), (vendorEach ?? 0) * DEPOSIT_RATES[kind][h]);
+    const option = (h) => {
+      const pExpire = waitH == null ? null : Math.exp(-h / waitH);
+      const expiries = pExpire == null ? 0 : pExpire / Math.max(1e-9, 1 - pExpire);
+      return { hours: h, rate: DEPOSIT_RATES[kind][h], depositEach: deposit(h), pExpire, expiries, lossEach: deposit(h) * expiries };
+    };
+    // 24 hours unless a shorter listing loses at least a tenth less: fewer trips to relist.
+    const best = waitH == null ? option(24) : [24, 8, 2].map(option).reduce((a, o) => (o.lossEach < 0.9 * a.lossEach ? o : a));
+    return { kind, vendorEach: vendorEach ?? 0, soldPerDay: known ? soldPerDay : null, waitH, ...best };
   }
   const waitText = (h) => h < 1 ? "under an hour" : h < 36 ? `about ${Math.round(h)} hour${Math.round(h) === 1 ? "" : "s"}` : `about ${Math.round(h / 24)} days`;
   // The deposit spelled out for a statement's closing note.
@@ -749,7 +755,7 @@
     const dep = `The listing deposit in ${where}: ${money(plan.depositEach * units)} for a ${plan.hours}-hour listing (${Math.round(plan.rate * 100)}% of its ${plan.vendorEach > 0 ? `${money(plan.vendorEach)} vendor price` : "vendor price; it has none, so the 1 copper minimum"}, Classic's rate), refunded when it sells.`;
     const wait = plan.waitH == null
       ? " No sales seen there in the last week, so it may sit: each listing that expires loses its deposit."
-      : ` At about ${plan.soldPerDay >= 10 ? Math.round(plan.soldPerDay).toLocaleString() : plan.soldPerDay.toFixed(1)} sold a day it should sell in ${waitText(plan.waitH)}${plan.relists ? `, longer than one listing: about ${plan.relists} relist${plan.relists > 1 ? "s" : ""}, counted as expected deposit losses` : ", within one listing"}.`;
+      : ` At about ${plan.soldPerDay >= 10 ? Math.round(plan.soldPerDay).toLocaleString() : plan.soldPerDay.toFixed(1)} sold a day it should sell in ${waitText(plan.waitH)}, so a ${plan.hours}-hour listing expires about ${Math.round(100 * plan.pExpire)}% of the time${plan.lossEach * units >= 0.0001 ? `: ${money(plan.lossEach * units)} in expected deposit losses, counted above` : ""}.`;
     return dep + wait;
   }
   function drawTrades() {
@@ -922,7 +928,7 @@
         <tr><td>Buy: ${itemLink(r)} <span class="hint" style="margin:0">10th percentile there now</span></td><td>${buyer}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.cost)}</td><td class="num">${paren(spend)}</td><td></td></tr>
         <tr class="sub"><td>Handoff: Blackwater's cut, 15% of ${money(x.handoff)}</td><td>Blackwater</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.fee)}</td><td class="num">${paren(handoffCut)}</td><td></td></tr>
         <tr><td colspan="5"><b>Less what the chain costs</b></td><td class="num">${paren(spend + handoffCut, true)}</td></tr>
-        ${loss > 0 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: about ${x.plan.relists} relist${x.plan.relists > 1 ? "s" : ""} in the ${seller} house before it sells, each losing a deposit</div></td><td class="num">${paren(loss, true)}</td></tr>` : ""}
+        ${loss >= 0.0001 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: a listing in the ${seller} house expires about ${Math.round(100 * x.plan.pExpire)}% of the time, losing its deposit</div></td><td class="num">${paren(loss, true)}</td></tr>` : ""}
         <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td></tr>
       </tbody></table></div>
       ${chainVsBlackwater(x, { n, buyer, seller, hk, perDay })}
@@ -968,7 +974,7 @@
         <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
         <tr class="sub"><td>Buy: ${itemLink(r)} <span class="hint" style="margin:0">${x.usual ? "usual 10th percentile there this week" : "10th percentile there now"}</span></td><td>${x.kind === "a" ? "Blackwater" : home}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.cost)}</td><td class="num">${paren(spend)}</td><td></td></tr>
         <tr><td colspan="5"><b>Less what you pay in ${buy}</b></td><td class="num">${paren(spend, true)}</td></tr>
-        ${loss > 0 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: about ${x.plan.relists} relist${x.plan.relists > 1 ? "s" : ""} before it sells, each losing a deposit</div></td><td class="num">${paren(loss, true)}</td></tr>` : ""}
+        ${loss >= 0.0001 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: a listing expires about ${Math.round(100 * x.plan.pExpire)}% of the time, losing its deposit</div></td><td class="num">${paren(loss, true)}</td></tr>` : ""}
         <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td></tr>
       </tbody></table></div>
       <p class="hint" style="margin:8px 0 0">${depositNote(x.plan, n, x.kind === "a" ? `the ${home} house` : "Blackwater")} Prices are each house's 10th percentile now: buying many climbs past it, and a big listing pushes the selling price down.</p>`;
@@ -1349,7 +1355,7 @@
               (x.make ? `<tr><td colspan="7" class="hint" style="padding-left:32px">or make it: ${esc(x.make.recipe_name)} (${esc(x.make.profession)}${x.make.learned_from === "tool" ? `, with ${esc(x.make.recipe_item_name)}` : ""}) for ${money(x.make.each)} each${x.make.has_cooldown ? `, one per ${cooldownText(x.make.cooldown_hours)} cooldown; or sell that one for ${money(x.make.sale_value / (x.make.units_made || 1))} instead` : ""}</td></tr>` : "")).join("") +
             `<tr><td colspan="5"><b>Less reagents</b></td><td class="num">${paren(total, true)}</td><td></td></tr>` +
             (fee ? `<tr><td colspan="5"><b>Less the handoff</b><div class="hint" style="margin:0">Blackwater's 15% cut on handing ${Number(units.toFixed(1)).toLocaleString()} to your ${esc(v.house)} character at ${money(v.handoff)} each, the break-even price: if a stranger buys one first, you get back what it cost to make</div></td><td class="num">${paren(fee, true)}</td><td></td></tr>` : "") +
-            (loss > 0 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: about ${v.plan.relists} relist${v.plan.relists > 1 ? "s" : ""} before it sells, each losing a deposit</div></td><td class="num">${paren(loss, true)}</td><td></td></tr>` : "") +
+            (loss >= 0.0001 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: a listing expires about ${Math.round(100 * v.plan.pExpire)}% of the time, losing its deposit</div></td><td class="num">${paren(loss, true)}</td><td></td></tr>` : "") +
             `<tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td><td></td></tr>` +
             (madeTotal < total - 0.0001 ? `<tr><td colspan="5"><b>Profit making the reagents marked above yourself</b>${lines.some(x => x.make?.has_cooldown) ? `<div class="hint" style="margin:0">A reagent made on a cooldown could be sold instead, so most of that is what selling it would bring; the craft itself adds ${money(net - fee - loss - madeTotal - lines.filter(x => x.make?.has_cooldown).reduce((a, x) => a + (x.make.sale_value / (x.make.units_made || 1) - x.make.each) * x.need, 0))}.</div>` : ""}</td><td class="num up"><b>${moneyExact(net - fee - loss - madeTotal)}</b></td><td></td></tr>` : "");
         })()}
@@ -1363,7 +1369,7 @@
               : `${esc(v.house)}, through your alt${craftAlt() ? "" : ' <span class="hint" style="margin:0">(tick "I have a character on the other side")</span>'}`;
             return `<tr><td>${what}${chosen ? ' <span class="badge">chosen</span>' : ""}</td><td class="num">${money(v.price)}</td>
               <td class="num">${Math.round(v.cut * 100)}%${v.fee ? ` + ${money(v.fee)} handoff` : ""}</td>
-              <td class="num">${money(v.plan.depositEach * r.units_made)}<div class="hint" style="margin:0">${v.plan.hours} h${v.plan.relists ? ` · ~${v.plan.relists} relist${v.plan.relists > 1 ? "s" : ""}` : v.plan.waitH == null ? " · no sales seen" : ""}</div></td>
+              <td class="num">${money(v.plan.depositEach * r.units_made)}<div class="hint" style="margin:0">${v.plan.hours} h${v.plan.waitH == null ? " · no sales seen" : ` · ${Math.round(100 * v.plan.pExpire)}% may expire`}</div></td>
               <td class="num ${each >= 0 ? "up" : "down"}">${each >= 0 ? "" : "−"}${money(Math.abs(each))}</td>
               <td class="num">${v.sold == null || v.sold < 0.05 ? "–" : v.sold.toFixed(v.sold < 10 ? 1 : 0)}</td><td class="num">${Number(v.listed ?? 0).toLocaleString()}</td></tr>`;
           }).join("")}

@@ -217,11 +217,12 @@ A listing's deposit is a share of the item's vendor sell price for its duration,
 1 copper; it comes back when the item sells and is lost when the listing expires. The rates
 are Classic's until Forever's are checked in game (`DEPOSIT_RATES` in `public/index.html`):
 faction houses 5% / 20% / 60% of the vendor price for 2 / 8 / 24 hours, Blackwater 75% / 150%
-/ 300%. Each sale estimates its wait: listed at the 10th percentile, the tenth of the listed
-units priced under it plus its own, at the selling house's sales a day. That picks the
-shortest duration covering the wait; past 24 hours each expected relist loses a deposit, and
-those expected losses come off profit, gold a day and the where-to-sell choice (on Earn,
-Level and Cross-faction). With no sales seen there is no estimate: the deposit at risk is
+/ 300%. Each sale estimates its wait W: listed at the 10th percentile, the tenth of the listed
+units priced under it plus its own, at the selling house's sales a day. Sales arrive at
+random, so a listing of H hours expires with chance e^(-H/W), and relisting until it sells
+loses p/(1-p) deposits on average. The listing length with the smallest expected loss is
+used (24 hours unless a shorter one loses at least a tenth less), and that expected loss
+comes off profit, gold a day and the where-to-sell choice (on Earn, Level and Cross-faction). With no sales seen there is no estimate: the deposit at risk is
 shown, not counted. An alt's handoff in Blackwater sells at once, so its deposit comes back.
 
 ## World events
