@@ -98,6 +98,7 @@
            border-radius: 999px; padding: 0 7px; margin-left: 6px; font-weight: 400; }
   .err { background: color-mix(in srgb, var(--down) 14%, var(--card)); color: var(--down); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
   #t-xa th, #t-xb th { white-space: normal; vertical-align: bottom; }
+  #t-xa td > .hint, #t-xb td > .hint { white-space: normal; min-width: 9em; }
   tr.gap td { height: 22px; padding: 0; border: 0; background: transparent; }
   /* Titles, tabs and panel frames for both looks */
   nav button { font-family: var(--head); letter-spacing: .02em; }
@@ -221,8 +222,8 @@
       <div class="card span-12">
         <h2 id="x-b-title">Buy at home, list in Blackwater</h2>
         <p class="hint" id="x-b-hint"></p>
-        <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Buy at home</th><th class="num">Blackwater price</th><th class="num" id="x-b-other">Other side's price</th>
-          <th class="num">List in Blackwater at</th><th class="num">Profit each</th><th class="num">Blackwater sells a day</th><th class="num" id="x-b-osold">Other side buys a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+        <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Buy at home</th><th class="num" id="x-b-supply">Home supply</th>
+          <th class="num" id="x-b-list">List in Blackwater at</th><th class="num">Profit each</th><th class="num" id="x-b-osold">Buyers a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="span-12"><h2 style="font:700 16px var(--head);color:var(--head-ink);margin:8px 0 0">Alliance against Horde</h2></div>
       <div class="card kpi span-4"><div class="label">Cheaper on Alliance</div><div class="value Alliance" id="k-ally">–</div><div class="note" id="k-ally-n"></div></div>
@@ -666,11 +667,19 @@
       const [rows, prices, sold, stock] = await Promise.all([run("latest", `faction_prices${where}`),
         ruleset ? run("latest", `trade_prices${where}`) : [],
         ruleset ? run("sales", `faction_sales${where}`) : [],
-        ruleset ? run("snapshots", `stock + { where: houses.ruleset = '${scope}' and houses.faction = 'Blackwater' }`) : []]);
+        ruleset ? run("snapshots", `stock + { where: houses.ruleset = '${scope}' and houses.faction != 'All'; group_by: houses.faction; limit: 100000 }`) : []]);
       factionRows = rows;
-      const bySold = new Map(sold.map(r => [r.item_id, r])), byStock = new Map(stock.map(r => [r.item_id, r]));
-      trade.rows = prices.map(r => ({ ...r, name: r.name ?? `Item ${r.item_id}`, ...(bySold.get(r.item_id) ?? {}),
-        bw_in_stock: byStock.get(r.item_id)?.in_stock_share ?? 0, bw_listed_avg: byStock.get(r.item_id)?.listed_when_in_stock ?? null }));
+      // Each house's last week: share of hours in stock, units listed then, usual price.
+      const bySold = new Map(sold.map(r => [r.item_id, r])), byStock = new Map();
+      for (const st of stock) {
+        if (!byStock.has(st.item_id)) byStock.set(st.item_id, {});
+        byStock.get(st.item_id)[st.faction.toLowerCase()] = { share: st.in_stock_share ?? 0, avg: st.listed_when_in_stock, p10: st.p10_week };
+      }
+      trade.rows = prices.map(r => {
+        const st = byStock.get(r.item_id) ?? {};
+        return { ...r, name: r.name ?? `Item ${r.item_id}`, ...(bySold.get(r.item_id) ?? {}), stock: st,
+          bw_in_stock: st.blackwater?.share ?? 0, bw_listed_avg: st.blackwater?.avg ?? null };
+      });
       drawFactions(); drawTrades();
     } catch (e) { showError("Cross-faction", e); }
   }
@@ -695,8 +704,7 @@
     document.getElementById("x-a-home").textContent = home ? `Sell in ${home}` : "Sell at home";
     document.getElementById("x-a-sold").textContent = home ? `${home} sells a day` : "Home sells a day";
     document.getElementById("x-b-home").textContent = home ? `Buy in ${home}` : "Buy at home";
-    document.getElementById("x-b-other").textContent = home ? `${other} price` : "Other side's price";
-    document.getElementById("x-b-osold").textContent = home ? `${other} buys a day` : "Other side buys a day";
+    document.getElementById("x-b-supply").textContent = home ? `${home} supply` : "Home supply";
     document.getElementById("x-a-hint").textContent = home
       ? `Buy at Blackwater's 10th-percentile price (a buyer pays no cut) and list in the ${scope} ${home} house at its 10th percentile, less its 5% cut. Only items Blackwater had listed in at least half of the last week's hours: stock there now and then is no plan. Gold a day is the profit on what the ${home} house sells a day, up to what Blackwater has listed now.`
       : "";
@@ -706,7 +714,7 @@
     if (!RULESETS.includes(scope) || !home) {
       const msg = !RULESETS.includes(scope) ? "Pick a ruleset above: each ruleset has its own Blackwater house." : "Pick Alliance or Horde above as your faction.";
       document.querySelector("#t-xa tbody").innerHTML = empty(msg, 8);
-      document.querySelector("#t-xb tbody").innerHTML = empty(msg, 9);
+      document.querySelector("#t-xb tbody").innerHTML = empty(msg, 7);
       return;
     }
     const cls = document.getElementById("f-class").value;
@@ -731,23 +739,35 @@
         (trade.open === x.key ? `<tr class="shop"><td colspan="8">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
       || empty("Nothing reliably stocked in Blackwater costs less there than it sells for here, after the cut.", 8);
 
-    const b = rows.filter(r => r[`${hk}_p10`] > 0 && r[`${hk}_listed`] >= MIN_LISTED
+    // Home supply: listed now (MIN_LISTED or more), or none now but stocked in at least
+    // MIN_IN_STOCK of the week's hours, priced at its usual price then and flagged.
+    const homeNow = (r) => r[`${hk}_p10`] > 0 && r[`${hk}_listed`] >= MIN_LISTED;
+    const homeUsual = (r) => !homeNow(r) && (r.stock?.[hk]?.share ?? 0) >= MIN_IN_STOCK && r.stock?.[hk]?.p10 > 0;
+    const b = rows.filter(r => (homeNow(r) || homeUsual(r))
         && ((r.blackwater_p10 > 0 && r.blackwater_listed >= MIN_LISTED) || (r[`${ok}_p10`] > 0 && r[`${ok}_listed`] >= MIN_LISTED)))
       .map(r => {
         const bw = r.blackwater_listed >= MIN_LISTED ? r.blackwater_p10 : null, theirs = r[`${ok}_listed`] >= MIN_LISTED ? r[`${ok}_p10`] : null;
-        const cost = r[`${hk}_p10`], price = Math.min(bw ?? Infinity, theirs ?? Infinity), profit = price * 0.85 - cost;
+        const usual = !homeNow(r), cost = usual ? r.stock[hk].p10 : r[`${hk}_p10`];
+        const price = Math.min(bw ?? Infinity, theirs ?? Infinity), profit = price * 0.85 - cost;
         const perDaySold = r.blackwater_sold_per_day ?? 0, demand = Math.max(perDaySold, r[`${ok}_sold_per_day`] ?? 0);
-        const units = Math.min(demand, r[`${hk}_listed`]);
-        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, price, profit, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
+        const supply = usual ? (r.stock[hk].avg ?? 0) : r[`${hk}_listed`];
+        const units = Math.min(demand, supply);
+        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, usual, price, profit, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
-    document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
-        <td class="num">${x.bw == null ? '<span class="hint" style="margin:0">none listed</span>' : money(x.bw)}</td>
-        <td class="num">${x.theirs == null ? "–" : money(x.theirs)}</td>
-        <td class="num">${money(x.price)}${x.capped ? ' <span class="badge" title="The other faction pays less than Blackwater asks, so their price sets yours">their price</span>' : ""}</td>
-        <td class="num up">${money(x.profit)}</td><td class="num">${sold(x.perDaySold)}</td><td class="num">${sold(x.r[`${ok}_sold_per_day`])}</td>
+    const supplyCell = (x) => {
+      const st = x.r.stock?.[hk];
+      const now = x.usual ? '<span class="down">none listed now</span>' : `${listed(x.r[`${hk}_listed`])} listed now`;
+      const s = x.r[`${hk}_sold_per_day`];
+      return `${now}<div class="hint" style="margin:0">${st ? `in stock ${Math.round(100 * st.share)}% of the week` : "not seen this week"} · ${s >= 0.05 ? `${sold(s)} sold a day` : "no sales seen"}</div>`;
+    };
+    document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
+        <td class="num">${money(x.cost)}${x.usual ? '<div class="hint" style="margin:0">usual price</div>' : ""}</td><td class="num">${supplyCell(x)}</td>
+        <td class="num">${money(x.price)}<div class="hint" style="margin:0">Blackwater ${x.bw == null ? "none listed" : money(x.bw)} · ${other} ${x.theirs == null ? "none listed" : money(x.theirs)}</div></td>
+        <td class="num up">${money(x.profit)}</td>
+        <td class="num">${sold(Math.max(x.perDaySold, x.r[`${ok}_sold_per_day`] ?? 0))}<div class="hint" style="margin:0">Blackwater ${sold(x.perDaySold)} · ${other} ${sold(x.r[`${ok}_sold_per_day`])}</div></td>
         <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
-        (trade.open === x.key ? `<tr class="shop"><td colspan="9">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
-      || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 9);
+        (trade.open === x.key ? `<tr class="shop"><td colspan="7">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
+      || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 7);
     trade.shown = new Map([...a, ...b].map(x => [x.key, x]));
   }
 
@@ -765,7 +785,13 @@
       `At a Blackwater auctioneer (${bwTowns}), buy ${n.toLocaleString()} at up to ${money(x.cost)} each. Blackwater has ${Number(r.blackwater_listed).toLocaleString()} listed now, and had some listed in ${Math.round(100 * r.bw_in_stock)}% of the last week's hours${r.bw_listed_avg != null ? `, about ${Math.round(r.bw_listed_avg).toLocaleString()} at a time` : ""}.`,
       `List them in the ${scope} ${home} auction house at about ${money(x.price)} each. It has ${Number(r[`${hk}_listed`]).toLocaleString()} listed now; ${perDay(r[`${hk}_sold_per_day`])}.`,
     ] : [
-      `Buy ${n.toLocaleString()} in the ${scope} ${home} auction house at up to ${money(x.cost)} each (${Number(r[`${hk}_listed`]).toLocaleString()} listed now).`,
+      (() => {
+        const st = r.stock?.[hk];
+        const week = st ? `it had some listed in ${Math.round(100 * st.share)}% of the last week's hours${st.avg != null ? `, about ${Math.round(st.avg).toLocaleString()} at a time` : ""}` : "it was not listed in the last week";
+        return x.usual
+          ? `Buy ${n.toLocaleString()} in the ${scope} ${home} auction house at about ${money(x.cost)} each, its usual price this week. None are listed right now, but ${week}: watch for the next ones. ${perDay(r[`${hk}_sold_per_day`]).replace(/^./, c => c.toUpperCase())} there.`
+          : `Buy ${n.toLocaleString()} in the ${scope} ${home} auction house at up to ${money(x.cost)} each. It has ${Number(r[`${hk}_listed`]).toLocaleString()} listed now; ${week}; ${perDay(r[`${hk}_sold_per_day`])} there.`;
+      })(),
       `At a Blackwater auctioneer (${bwTowns}), list them at about ${money(x.price)} each. ` + (x.bw == null
         ? `Blackwater has none listed${x.theirs != null ? `; the ${other} house asks ${money(x.theirs)} (${Number(r[`${ok}_listed`]).toLocaleString()} listed), so ${other} players buy from you only under that: list a little below it` : ""}.`
         : x.capped
@@ -782,7 +808,7 @@
         <tr class="sub"><td colspan="4">Less ${sell}'s cut, ${Math.round(cut * 100)}%</td><td class="num">${paren(fee)}</td><td></td></tr>
         <tr><td colspan="5"><b>You receive</b></td><td class="num"><b>${moneyExact(net)}</b></td></tr>
         <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
-        <tr class="sub"><td>Buy: ${itemLink(r)} <span class="hint" style="margin:0">10th percentile there now</span></td><td>${x.kind === "a" ? "Blackwater" : home}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.cost)}</td><td class="num">${paren(spend)}</td><td></td></tr>
+        <tr class="sub"><td>Buy: ${itemLink(r)} <span class="hint" style="margin:0">${x.usual ? "usual 10th percentile there this week" : "10th percentile there now"}</span></td><td>${x.kind === "a" ? "Blackwater" : home}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.cost)}</td><td class="num">${paren(spend)}</td><td></td></tr>
         <tr><td colspan="5"><b>Less what you pay in ${buy}</b></td><td class="num">${paren(spend, true)}</td></tr>
         <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td></tr>
       </tbody></table></div>

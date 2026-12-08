@@ -213,13 +213,17 @@ source: snapshots is forever.table('history.market_snapshots') extend {
   #(doc) How reliably each item is listed over the last 7 days: the share of the snapshot hours
   #(doc) it had any listed (hours the query covers, every item together), and the units listed
   #(doc) on average in those hours. A snapshot row exists only while an item is listed. Refine
-  #(doc) to one house: where: houses.ruleset = 'Normal' and houses.faction = 'Blackwater'.
+  #(doc) to one house: where: houses.ruleset = 'Normal' and houses.faction = 'Blackwater', or
+  #(doc) a ruleset's houses side by side: where: houses.ruleset = 'Normal'; group_by: houses.faction
+  #(doc) (every house has a snapshot every hour, so the hours are the same for each).
   view: stock is {
     where: snapshot_at > now - 7 days
     group_by: item_id
     aggregate:
       in_stock_share is count(snapshot_at) / nullif(all(count(snapshot_at)), 0)
       listed_when_in_stock is quantity_at_snapshot.avg()
+      #(doc) Its 10th-percentile price, gold, averaged over the hours it was listed
+      p10_week is p10_gold.avg()
     limit: 50000
   }
 
