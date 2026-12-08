@@ -718,7 +718,7 @@
       : "";
     document.getElementById("x-c-title").textContent = home ? `With an ${other} alt or friend` : "With an alt or friend on the other side";
     document.getElementById("x-c-hint").textContent = home
-      ? `The two faction houses, through a character on the other side: buy in one house, hand it over in Blackwater (the alt lists it there and you buy it straight away, or the other way round), and sell in the other house less its 5% cut. The handoff costs Blackwater's 15% cut on the price it is listed at; here that is what the item cost. Both directions, ${home} to ${other} and back. Gold a day is the profit on what the selling house sells a day, up to what the buying house has listed. Click a trade for the steps and the full sum.`
+      ? `The two faction houses, through a character on the other side: buy in one house, hand it over in Blackwater (the alt lists it there and you buy it straight away, or the other way round), and sell in the other house less its 5% cut. The handoff costs Blackwater's 15% cut on the price it is listed at; here that is what the item cost. Both directions, ${home} to ${other} and back. Why bother when Blackwater is open to both? Most players only shop in their own faction's house, which moves several times what Blackwater does; you sell at their full price instead of a little under it to lure them over; the cuts come to less (15% on the handoff price, 5% on the sale, against 15% of the whole sale in Blackwater); and it reaches what Blackwater never stocks. The cost is a character on each side, both at a Blackwater auctioneer at once. Gold a day is the profit on what the selling house sells a day, up to what the buying house has listed. Click a trade for the steps, the full sum, and the same trade through Blackwater alone.`
       : "";
     if (!RULESETS.includes(scope) || !home) {
       const msg = !RULESETS.includes(scope) ? "Pick a ruleset above: each ruleset has its own Blackwater house." : "Pick Alliance or Horde above as your faction.";
@@ -798,8 +798,33 @@
     trade.shown = new Map([...a, ...b, ...cTop].map(x => [x.key, x]));
   }
 
+  // The same trade without the alt: selling to the other side means listing in Blackwater
+  // yourself (under the lower of Blackwater's price and theirs, less 15%); buying from the
+  // other side means buying in Blackwater, if it is stocked there.
+  function chainVsBlackwater(x, { n, buyer, seller, hk, perDay }) {
+    const r = x.r, bw = r.blackwater_listed >= MIN_LISTED ? r.blackwater_p10 : null;
+    const row = (label, how, each, flow) => `<tr><td>${label}<div class="hint" style="margin:0">${how}</div></td>
+        <td class="num ${each >= 0 ? "up" : "down"}">${each >= 0 ? "" : "−"}${money(Math.abs(each))}</td><td class="num">${each * n >= 0 ? "" : "−"}${money(Math.abs(each * n))}</td><td>${flow}</td></tr>`;
+    const chain = row("Through the alt (above)", `buy in ${buyer}, hand over at ${money(x.handoff)}, sell in ${seller} less 5%`, x.profit,
+      x.from === hk ? `${seller} house: ${perDay(r[`${x.to}_sold_per_day`])}` : `${buyer} house: ${Number(r[`${x.from}_listed`]).toLocaleString()} listed now`);
+    let alone;
+    if (x.from === hk) {
+      const list = Math.min(bw ?? Infinity, x.price);
+      alone = row("List it in Blackwater yourself", `buy in ${buyer}, list in Blackwater at ${money(list)}${bw == null || x.price < bw ? ` (under the ${seller} price)` : ""} less 15%`,
+        list * 0.85 - x.cost, `Blackwater: ${perDay(r.blackwater_sold_per_day)}`);
+    } else {
+      alone = bw == null
+        ? `<tr><td>Buy it in Blackwater instead<div class="hint" style="margin:0">Blackwater has none listed now: the alt is the only way to reach it</div></td><td class="num">–</td><td class="num">–</td><td></td></tr>`
+        : row("Buy it in Blackwater instead", `buy in Blackwater at ${money(bw)} (no cut for a buyer), sell in ${seller} less 5%`,
+            x.price * 0.95 - bw, `Blackwater: ${Number(r.blackwater_listed).toLocaleString()} listed now, in stock ${Math.round(100 * (r.bw_in_stock ?? 0))}% of the week`);
+    }
+    return `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:12px 0 4px">Against Blackwater alone</h3>
+      <div class="scroll"><table><thead><tr><th>Route</th><th class="num">Profit each</th><th class="num">For ${n.toLocaleString()}</th><th>${x.from === hk ? "Who buys it" : "Where the supply is"}</th></tr></thead>
+      <tbody>${chain}${alone}</tbody></table></div>`;
+  }
+
   // A trade through an alt spelled out: where each character buys, lists and sells, and the sum.
-  function chainDetail(x, { side }) {
+  function chainDetail(x, { side, hk, ok }) {
     const n = trade.units[x.key] ?? Math.max(1, Math.round(x.units || 1));
     const buyer = side(x.from), seller = side(x.to), r = x.r;
     const gross = x.price * n, sellCut = gross * 0.05, net = gross - sellCut, spend = x.cost * n, handoffCut = x.fee * n, profit = net - spend - handoffCut;
@@ -825,6 +850,7 @@
         <tr><td colspan="5"><b>Less what the chain costs</b></td><td class="num">${paren(spend + handoffCut, true)}</td></tr>
         <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td></tr>
       </tbody></table></div>
+      ${chainVsBlackwater(x, { n, buyer, seller, hk, perDay })}
       <p class="hint" style="margin:8px 0 0">The price your character pays in the handoff comes back to the other one, less Blackwater's cut, so only the cut is a cost. Prices are each house's 10th percentile now: buying many climbs past it. The listing deposits are not counted yet.</p>`;
   }
 
