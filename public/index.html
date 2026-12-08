@@ -723,6 +723,35 @@
   // buyers B is for; an upper bound, since only some of them look in Blackwater).
   const trade = { rows: [], rank: "day", open: null, units: {}, handoff: {}, shown: new Map() };
   const TRADE_ROWS = 25, MIN_LISTED = 3, MIN_PROFIT = 0.01, MIN_MARGIN = 0.1, MIN_IN_STOCK = 0.5;
+
+  // Listing deposits: a share of the item's vendor sell price for the listing's duration, at
+  // least 1 copper; refunded when it sells, lost when the listing expires. Classic's rates
+  // (Forever's to be checked in game): faction houses 5% / 20% / 60% for 2 / 8 / 24 hours,
+  // the neutral Blackwater house 75% / 150% / 300%.
+  const DEPOSIT_RATES = { faction: { 2: 0.05, 8: 0.20, 24: 0.60 }, blackwater: { 2: 0.75, 8: 1.50, 24: 3.00 } };
+  // How long a listing at the 10th percentile likely waits: the tenth of the listed units
+  // priced under it, plus its own, at the house's sales a day. The shortest duration that
+  // covers the wait; past 24 hours, each expected relist loses one deposit. With no sales seen
+  // there is no estimate, and no expected loss is counted (only the deposit at risk is shown).
+  function listingPlan({ vendorEach, house, listed, soldPerDay, units = 1 }) {
+    const kind = String(house).toLowerCase() === "blackwater" ? "blackwater" : "faction";
+    const known = soldPerDay != null && soldPerDay >= 0.05;
+    const waitH = known ? (0.1 * (listed ?? 0) + units) / soldPerDay * 24 : null;
+    const hours = waitH == null ? 24 : [2, 8, 24].find(h => h >= waitH) ?? 24;
+    const rate = DEPOSIT_RATES[kind][hours];
+    const depositEach = Math.max(0.0001 / Math.max(units, 1), (vendorEach ?? 0) * rate);
+    const relists = waitH == null ? null : Math.max(0, Math.ceil(waitH / hours) - 1);
+    return { kind, hours, rate, vendorEach: vendorEach ?? 0, soldPerDay: known ? soldPerDay : null, waitH, depositEach, relists, lossEach: relists ? relists * depositEach : 0 };
+  }
+  const waitText = (h) => h < 1 ? "under an hour" : h < 36 ? `about ${Math.round(h)} hour${Math.round(h) === 1 ? "" : "s"}` : `about ${Math.round(h / 24)} days`;
+  // The deposit spelled out for a statement's closing note.
+  function depositNote(plan, units, where) {
+    const dep = `The listing deposit in ${where}: ${money(plan.depositEach * units)} for a ${plan.hours}-hour listing (${Math.round(plan.rate * 100)}% of its ${plan.vendorEach > 0 ? `${money(plan.vendorEach)} vendor price` : "vendor price; it has none, so the 1 copper minimum"}, Classic's rate), refunded when it sells.`;
+    const wait = plan.waitH == null
+      ? " No sales seen there in the last week, so it may sit: each listing that expires loses its deposit."
+      : ` At about ${plan.soldPerDay >= 10 ? Math.round(plan.soldPerDay).toLocaleString() : plan.soldPerDay.toFixed(1)} sold a day it should sell in ${waitText(plan.waitH)}${plan.relists ? `, longer than one listing: about ${plan.relists} relist${plan.relists > 1 ? "s" : ""}, counted as expected deposit losses` : ", within one listing"}.`;
+    return dep + wait;
+  }
   function drawTrades() {
     const home = ["Alliance", "Horde"].includes(faction()) ? faction() : null;
     const other = home === "Horde" ? "Alliance" : "Horde";
@@ -758,9 +787,11 @@
     const a = rows.filter(r => r.blackwater_p10 > 0 && r.blackwater_listed >= MIN_LISTED && r.bw_in_stock >= MIN_IN_STOCK
         && r[`${hk}_p10`] > 0 && r[`${hk}_listed`] >= MIN_LISTED)
       .map(r => {
-        const cost = r.blackwater_p10, price = r[`${hk}_p10`], profit = price * 0.95 - cost, perDaySold = r[`${hk}_sold_per_day`] ?? 0;
+        const cost = r.blackwater_p10, price = r[`${hk}_p10`], perDaySold = r[`${hk}_sold_per_day`] ?? 0;
+        const plan = listingPlan({ vendorEach: r.vendor_gold, house: hk, listed: r[`${hk}_listed`], soldPerDay: perDaySold });
+        const profit = price * 0.95 - cost - plan.lossEach;
         const units = Math.min(perDaySold, r.blackwater_listed);
-        return { kind: "a", key: `a:${r.item_id}`, r, cost, price, profit, perDaySold, units, perDay: profit * units };
+        return { kind: "a", key: `a:${r.item_id}`, r, cost, price, profit, plan, perDaySold, units, perDay: profit * units };
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
     const ctx = { home, other, hk, ok };
     document.querySelector("#t-xa tbody").innerHTML = a.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
@@ -778,11 +809,12 @@
       .map(r => {
         const bw = r.blackwater_listed >= MIN_LISTED ? r.blackwater_p10 : null, theirs = r[`${ok}_listed`] >= MIN_LISTED ? r[`${ok}_p10`] : null;
         const usual = !homeNow(r), cost = usual ? r.stock[hk].p10 : r[`${hk}_p10`];
-        const price = Math.min(bw ?? Infinity, theirs ?? Infinity), profit = price * 0.85 - cost;
         const perDaySold = r.blackwater_sold_per_day ?? 0, demand = Math.max(perDaySold, r[`${ok}_sold_per_day`] ?? 0);
+        const plan = listingPlan({ vendorEach: r.vendor_gold, house: "blackwater", listed: r.blackwater_listed ?? 0, soldPerDay: demand });
+        const price = Math.min(bw ?? Infinity, theirs ?? Infinity), profit = price * 0.85 - cost - plan.lossEach;
         const supply = usual ? (r.stock[hk].avg ?? 0) : r[`${hk}_listed`];
         const units = Math.min(demand, supply);
-        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, usual, price, profit, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
+        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, usual, price, profit, plan, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
     document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
         <td class="num">${money(x.cost)}${x.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}</td>
@@ -804,9 +836,11 @@
         const key = `c:${from}:${r.item_id}`;
         const cost = r[`${from}_p10`], price = r[`${to}_p10`];
         const handoff = trade.handoff[key] ?? breakEven(cost), fee = handoff * 0.15;
-        const profit = price * 0.95 - cost - fee, perDaySold = r[`${to}_sold_per_day`] ?? 0;
+        const perDaySold = r[`${to}_sold_per_day`] ?? 0;
+        const plan = listingPlan({ vendorEach: r.vendor_gold, house: to, listed: r[`${to}_listed`], soldPerDay: perDaySold });
+        const profit = price * 0.95 - cost - fee - plan.lossEach;
         const units = Math.min(perDaySold, r[`${from}_listed`]);
-        c.push({ kind: "c", key, r, from, to, cost, price, handoff, fee, profit, perDaySold, units, perDay: profit * units });
+        c.push({ kind: "c", key, r, from, to, cost, price, handoff, fee, profit, plan, perDaySold, units, perDay: profit * units });
       }
     }
     const cKeep = (x) => x.profit >= MIN_PROFIT && x.profit >= MIN_MARGIN * (x.cost + x.fee);
@@ -833,13 +867,14 @@
     let alone;
     if (x.from === hk) {
       const list = Math.min(bw ?? Infinity, x.price);
-      alone = row("List it in Blackwater yourself", `buy in ${buyer}, list in Blackwater at ${money(list)}${bw == null || x.price < bw ? ` (under the ${seller} price)` : ""} less 15%`,
-        list * 0.85 - x.cost, `Blackwater: ${perDay(r.blackwater_sold_per_day)}`);
+      const plan = listingPlan({ vendorEach: r.vendor_gold, house: "blackwater", listed: r.blackwater_listed ?? 0, soldPerDay: Math.max(r.blackwater_sold_per_day ?? 0, r[`${x.to}_sold_per_day`] ?? 0) });
+      alone = row("List it in Blackwater yourself", `buy in ${buyer}, list in Blackwater at ${money(list)}${bw == null || x.price < bw ? ` (under the ${seller} price)` : ""} less 15%${plan.lossEach ? ", less expected deposit losses" : ""}`,
+        list * 0.85 - x.cost - plan.lossEach, `Blackwater: ${perDay(r.blackwater_sold_per_day)}`);
     } else {
       alone = bw == null
         ? `<tr><td>Buy it in Blackwater instead<div class="hint" style="margin:0">Blackwater has none listed now: the alt is the only way to reach it</div></td><td class="num">–</td><td class="num">–</td><td></td></tr>`
         : row("Buy it in Blackwater instead", `buy in Blackwater at ${money(bw)} (no cut for a buyer), sell in ${seller} less 5%`,
-            x.price * 0.95 - bw, `Blackwater: ${Number(r.blackwater_listed).toLocaleString()} listed now, in stock ${Math.round(100 * (r.bw_in_stock ?? 0))}% of the week`);
+            x.price * 0.95 - bw - x.plan.lossEach, `Blackwater: ${Number(r.blackwater_listed).toLocaleString()} listed now, in stock ${Math.round(100 * (r.bw_in_stock ?? 0))}% of the week`);
     }
     return `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:12px 0 4px">Against Blackwater alone</h3>
       <div class="scroll"><table><thead><tr><th>Route</th><th class="num">Profit each</th><th class="num">For ${n.toLocaleString()}</th><th>${x.from === hk ? "Who buys it" : "Where the supply is"}</th></tr></thead>
@@ -854,7 +889,7 @@
   function chainDetail(x, { side, hk, ok }) {
     const n = trade.units[x.key] ?? Math.max(1, Math.round(x.units || 1));
     const buyer = side(x.from), seller = side(x.to), r = x.r;
-    const gross = x.price * n, sellCut = gross * 0.05, net = gross - sellCut, spend = x.cost * n, handoffCut = x.fee * n, profit = net - spend - handoffCut;
+    const gross = x.price * n, sellCut = gross * 0.05, net = gross - sellCut, spend = x.cost * n, handoffCut = x.fee * n, loss = x.plan.lossEach * n, profit = net - spend - handoffCut - loss;
     const perDay = (v) => v == null || v < 0.05 ? "no sales seen in the last week" : `about ${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1)} sold a day`;
     const paren = (v, bold) => `<span class="paren">${bold ? "<b>" : ""}(${moneyExact(v)})${bold ? "</b>" : ""}</span>`;
     const steps = [
@@ -887,10 +922,11 @@
         <tr><td>Buy: ${itemLink(r)} <span class="hint" style="margin:0">10th percentile there now</span></td><td>${buyer}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.cost)}</td><td class="num">${paren(spend)}</td><td></td></tr>
         <tr class="sub"><td>Handoff: Blackwater's cut, 15% of ${money(x.handoff)}</td><td>Blackwater</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.fee)}</td><td class="num">${paren(handoffCut)}</td><td></td></tr>
         <tr><td colspan="5"><b>Less what the chain costs</b></td><td class="num">${paren(spend + handoffCut, true)}</td></tr>
+        ${loss > 0 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: about ${x.plan.relists} relist${x.plan.relists > 1 ? "s" : ""} in the ${seller} house before it sells, each losing a deposit</div></td><td class="num">${paren(loss, true)}</td></tr>` : ""}
         <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td></tr>
       </tbody></table></div>
       ${chainVsBlackwater(x, { n, buyer, seller, hk, perDay })}
-      <p class="hint" style="margin:8px 0 0">The price your character pays in the handoff comes back to the other one, less Blackwater's cut, so only the cut is a cost. Prices are each house's 10th percentile now: buying many climbs past it. The listing deposits are not counted yet.</p>`;
+      <p class="hint" style="margin:8px 0 0">The price your character pays in the handoff comes back to the other one, less Blackwater's cut, so only the cut is a cost; the handoff's deposit comes back too, since it sells at once. ${depositNote(x.plan, n, `the ${seller} house`)} Prices are each house's 10th percentile now: buying many climbs past it.</p>`;
   }
 
   // One trade spelled out: where to buy and where to list, the auction house's cut, and the
@@ -898,7 +934,7 @@
   function tradeDetail(x, { home, other, hk, ok }) {
     const n = trade.units[x.key] ?? Math.max(1, Math.round(x.units || 1));
     const cut = x.kind === "a" ? 0.05 : 0.15;
-    const gross = x.price * n, fee = gross * cut, net = gross - fee, spend = x.cost * n, profit = net - spend;
+    const gross = x.price * n, fee = gross * cut, net = gross - fee, spend = x.cost * n, loss = x.plan.lossEach * n, profit = net - spend - loss;
     const sell = x.kind === "a" ? `the ${scope} ${home} auction house` : "Blackwater", buy = x.kind === "a" ? "Blackwater" : `the ${scope} ${home} auction house`;
     const perDay = (v) => v == null || v < 0.05 ? "no sales seen in the last week" : `about ${v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1)} sold a day`;
     const paren = (v, bold) => `<span class="paren">${bold ? "<b>" : ""}(${moneyExact(v)})${bold ? "</b>" : ""}</span>`;
@@ -932,9 +968,10 @@
         <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
         <tr class="sub"><td>Buy: ${itemLink(r)} <span class="hint" style="margin:0">${x.usual ? "usual 10th percentile there this week" : "10th percentile there now"}</span></td><td>${x.kind === "a" ? "Blackwater" : home}</td><td class="num">${n.toLocaleString()}</td><td class="num">${moneyExact(x.cost)}</td><td class="num">${paren(spend)}</td><td></td></tr>
         <tr><td colspan="5"><b>Less what you pay in ${buy}</b></td><td class="num">${paren(spend, true)}</td></tr>
+        ${loss > 0 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: about ${x.plan.relists} relist${x.plan.relists > 1 ? "s" : ""} before it sells, each losing a deposit</div></td><td class="num">${paren(loss, true)}</td></tr>` : ""}
         <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td></tr>
       </tbody></table></div>
-      <p class="hint" style="margin:8px 0 0">Prices are each house's 10th percentile now: buying many climbs past it, and a big listing pushes the selling price down. The listing deposit is not counted yet.</p>`;
+      <p class="hint" style="margin:8px 0 0">${depositNote(x.plan, n, x.kind === "a" ? `the ${home} house` : "Blackwater")} Prices are each house's 10th percentile now: buying many climbs past it, and a big listing pushes the selling price down.</p>`;
   }
   for (const id of ["t-xa", "t-xb", "t-xc"]) {
     const body = document.querySelector(`#${id} tbody`);
@@ -1083,7 +1120,11 @@
         out.push({ where: "alt", house: other, price: theirs, cut: 0.05, fee: 0.15 * handoff, handoff, needsAlt: true, listed: m[`${ok}_listed`] ?? 0, sold: m[`${ok}_sold_per_day`] ?? 0 });
       }
     }
-    for (const v of out) v.value = (v.price * (1 - v.cut) - v.fee) * units;   // one craft's product, before reagents
+    for (const v of out) {
+      v.plan = listingPlan({ vendorEach: (r.vendor_value ?? 0) / units, house: v.where === "blackwater" ? "blackwater" : v.where === "alt" ? "faction" : hk,
+        listed: v.listed, soldPerDay: hasMarket ? v.sold : null, units });
+      v.value = (v.price * (1 - v.cut) - v.fee - v.plan.lossEach) * units;   // one craft's product, before reagents
+    }
     return out;
   }
   function adoptVenue(r, market = craft.market) {
@@ -1095,7 +1136,7 @@
       sold_per_day_tsm: r.sold_per_day, sold_per_day: pick.sold ?? null };
   }
   function setCraftRows() {
-    craft.rows = craft.raw.map(adoptCraft).filter(r => r.unpriced_reagents === 0).map(adoptVenue).filter(r => r.sale_value != null);
+    craft.rows = craft.raw.map(adoptCraft).filter(r => r.unpriced_reagents === 0).map(r => adoptVenue(r)).filter(r => r.sale_value != null);
   }
   const venueName = (v) => v.where === "home" ? v.house : v.where === "blackwater" ? "Blackwater" : v.house;
   const vendorFactor = () => (1 - Number(document.getElementById("c-barter").value)) * (1 - Number(document.getElementById("c-rep").value));
@@ -1281,9 +1322,10 @@
         ${(() => {
           // Where the sale price goes; when the costs pass the sale, the bar spans the costs and a mark shows the sale.
           const v = r.venue ?? { cut: 0.05, fee: 0 };
-          const gross = r.product_price * r.units_made * n, cut = gross * v.cut + v.fee * r.units_made * n, profit = gross - cut - total;
+          const loss = (v.plan?.lossEach ?? 0) * r.units_made * n;
+          const gross = r.product_price * r.units_made * n, cut = gross * v.cut + v.fee * r.units_made * n + loss, profit = gross - cut - total;
           const span = Math.max(gross, cut + total) || 1, pct = (v) => Math.round(100 * v / (gross || 1));
-          const parts = [["s-cut", "--cut", v.fee ? "Auction house cuts (sale and handoff)" : "Auction house cut", cut], ["s-mats", "--down", "Reagents", total], ["s-profit", "--up", "Your profit", Math.max(profit, 0)]].filter(x => x[3] > 0);
+          const parts = [["s-cut", "--cut", [`auction house cut${v.fee ? "s (sale and handoff)" : ""}`, loss ? "expected deposits" : ""].filter(Boolean).join(" and ").replace(/^./, c => c.toUpperCase()), cut], ["s-mats", "--down", "Reagents", total], ["s-profit", "--up", "Your profit", Math.max(profit, 0)]].filter(x => x[3] > 0);
           return `<div class="split" role="img" aria-label="Of the ${moneyText(gross)} sale: ${parts.map(x => `${x[2].toLowerCase()} ${moneyText(x[3])}`).join(", ")}">` +
             parts.map(x => `<div class="${x[0]}" style="flex:${x[3]} 0 0">${x[3] / span >= 0.1 ? `${pct(x[3])}%` : ""}</div>`).join("") +
             (profit < 0 ? `<div class="s-mark" style="left:${(100 * gross / span).toFixed(1)}%"></div>` : "") + `</div>
@@ -1292,7 +1334,7 @@
         <div class="scroll"><table><thead><tr><th>Line</th><th class="num">Qty</th><th>Where</th><th class="num">Each</th><th class="num">Amount</th><th class="num"></th><th class="num">On the AH</th></tr></thead><tbody>
         ${(() => {
           const v = r.venue ?? { where: "home", house: r.faction, cut: 0.05, fee: 0 };
-          const units = r.units_made * n, gross = r.product_price * units, cut = gross * v.cut, net = gross - cut, fee = v.fee * units, profit = net - fee - total;
+          const units = r.units_made * n, gross = r.product_price * units, cut = gross * v.cut, net = gross - cut, fee = v.fee * units, loss = (v.plan?.lossEach ?? 0) * units, profit = net - fee - loss - total;
           const paren = (v, bold) => `<span class="paren">${bold ? "<b>" : ""}(${moneyExact(v)})${bold ? "</b>" : ""}</span>`;
           const house = venueName(v), cutName = v.where === "blackwater" ? "Blackwater's cut" : `the ${esc(house)} house's cut`;
           return `<tr><td>Sale: ${itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })} <span class="hint" style="margin:0">${v.usual ? "usual 10th percentile there this week" : v.where === "blackwater" && v.capped ? `under the ${esc(v.other)} house's price` : "10th percentile there now"}</span></td>
@@ -1307,12 +1349,13 @@
               (x.make ? `<tr><td colspan="7" class="hint" style="padding-left:32px">or make it: ${esc(x.make.recipe_name)} (${esc(x.make.profession)}${x.make.learned_from === "tool" ? `, with ${esc(x.make.recipe_item_name)}` : ""}) for ${money(x.make.each)} each${x.make.has_cooldown ? `, one per ${cooldownText(x.make.cooldown_hours)} cooldown; or sell that one for ${money(x.make.sale_value / (x.make.units_made || 1))} instead` : ""}</td></tr>` : "")).join("") +
             `<tr><td colspan="5"><b>Less reagents</b></td><td class="num">${paren(total, true)}</td><td></td></tr>` +
             (fee ? `<tr><td colspan="5"><b>Less the handoff</b><div class="hint" style="margin:0">Blackwater's 15% cut on handing ${Number(units.toFixed(1)).toLocaleString()} to your ${esc(v.house)} character at ${money(v.handoff)} each, the break-even price: if a stranger buys one first, you get back what it cost to make</div></td><td class="num">${paren(fee, true)}</td><td></td></tr>` : "") +
+            (loss > 0 ? `<tr><td colspan="5"><b>Less expected deposit losses</b><div class="hint" style="margin:0">an estimate: about ${v.plan.relists} relist${v.plan.relists > 1 ? "s" : ""} before it sells, each losing a deposit</div></td><td class="num">${paren(loss, true)}</td><td></td></tr>` : "") +
             `<tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td><td></td></tr>` +
-            (madeTotal < total - 0.0001 ? `<tr><td colspan="5"><b>Profit making the reagents marked above yourself</b>${lines.some(x => x.make?.has_cooldown) ? `<div class="hint" style="margin:0">A reagent made on a cooldown could be sold instead, so most of that is what selling it would bring; the craft itself adds ${money(net - fee - madeTotal - lines.filter(x => x.make?.has_cooldown).reduce((a, x) => a + (x.make.sale_value / (x.make.units_made || 1) - x.make.each) * x.need, 0))}.</div>` : ""}</td><td class="num up"><b>${moneyExact(net - fee - madeTotal)}</b></td><td></td></tr>` : "");
+            (madeTotal < total - 0.0001 ? `<tr><td colspan="5"><b>Profit making the reagents marked above yourself</b>${lines.some(x => x.make?.has_cooldown) ? `<div class="hint" style="margin:0">A reagent made on a cooldown could be sold instead, so most of that is what selling it would bring; the craft itself adds ${money(net - fee - loss - madeTotal - lines.filter(x => x.make?.has_cooldown).reduce((a, x) => a + (x.make.sale_value / (x.make.units_made || 1) - x.make.each) * x.need, 0))}.</div>` : ""}</td><td class="num up"><b>${moneyExact(net - fee - loss - madeTotal)}</b></td><td></td></tr>` : "");
         })()}
         </tbody></table></div>
         ${(r.venues ?? []).length > 1 ? `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:12px 0 4px">Where to sell it</h3>
-        <div class="scroll"><table><thead><tr><th>Sell in</th><th class="num">Price each</th><th class="num">Cuts</th><th class="num">Profit a craft</th><th class="num">Sold a day there</th><th class="num">Listed there</th></tr></thead><tbody>
+        <div class="scroll"><table><thead><tr><th>Sell in</th><th class="num">Price each</th><th class="num">Cuts</th><th class="num" title="Refunded when it sells; an expected relist loses it">Deposit</th><th class="num">Profit a craft</th><th class="num">Sold a day there</th><th class="num">Listed there</th></tr></thead><tbody>
           ${[...r.venues].sort((a, b) => b.value - a.value).map(v => {
             const each = v.value - r.cost, chosen = v === r.venue;
             const what = v.where === "home" ? `${esc(v.house)}, your house${v.usual ? " (usual price: none listed now)" : ""}`
@@ -1320,11 +1363,12 @@
               : `${esc(v.house)}, through your alt${craftAlt() ? "" : ' <span class="hint" style="margin:0">(tick "I have a character on the other side")</span>'}`;
             return `<tr><td>${what}${chosen ? ' <span class="badge">chosen</span>' : ""}</td><td class="num">${money(v.price)}</td>
               <td class="num">${Math.round(v.cut * 100)}%${v.fee ? ` + ${money(v.fee)} handoff` : ""}</td>
+              <td class="num">${money(v.plan.depositEach * r.units_made)}<div class="hint" style="margin:0">${v.plan.hours} h${v.plan.relists ? ` · ~${v.plan.relists} relist${v.plan.relists > 1 ? "s" : ""}` : v.plan.waitH == null ? " · no sales seen" : ""}</div></td>
               <td class="num ${each >= 0 ? "up" : "down"}">${each >= 0 ? "" : "−"}${money(Math.abs(each))}</td>
               <td class="num">${v.sold == null || v.sold < 0.05 ? "–" : v.sold.toFixed(v.sold < 10 ? 1 : 0)}</td><td class="num">${Number(v.listed ?? 0).toLocaleString()}</td></tr>`;
           }).join("")}
         </tbody></table></div>` : ""}
-        <p class="hint" style="margin:8px 0 0">${(r.product_listed ?? 0).toLocaleString()} listed now where it sells; ${r.sold_per_day == null || r.sold_per_day < 0.05 ? "no sales seen there in the last week" : `about ${r.sold_per_day.toFixed(1)} sold a day there`} (our estimates from the hourly snapshots)${r.sold_per_day_tsm != null ? `; TradeSkillMaster sees about ${r.sold_per_day_tsm.toFixed(1)} a day across the whole region` : ""}. Prices are each house's 10th percentile, so a big order climbs past it. Listing deposits are not counted yet.</p>`;
+        <p class="hint" style="margin:8px 0 0">${(r.product_listed ?? 0).toLocaleString()} listed now where it sells; ${r.sold_per_day == null || r.sold_per_day < 0.05 ? "no sales seen there in the last week" : `about ${r.sold_per_day.toFixed(1)} sold a day there`} (our estimates from the hourly snapshots)${r.sold_per_day_tsm != null ? `; TradeSkillMaster sees about ${r.sold_per_day_tsm.toFixed(1)} a day across the whole region` : ""}. ${r.venue?.plan ? ` ${depositNote(r.venue.plan, r.units_made * n, r.venue.where === "blackwater" ? "Blackwater" : `the ${esc(venueName(r.venue))} house`)}` : ""} Prices are each house's 10th percentile, so a big order climbs past it.</p>`;
       cell.querySelector("#c-n").addEventListener("change", (ev) => {
         const v = Math.max(1, Math.min(1000, Math.floor(Number(ev.target.value) || 1)));
         craft.crafts = v; drawShopping(r);

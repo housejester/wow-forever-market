@@ -202,7 +202,7 @@ a day multiplies the profit by what sells a day (`sales -> faction_sales`, the l
 of the hourly sales estimates), capped by what the buying house has listed: your house's
 sales for the first trade; for the second, the larger of Blackwater's and the other
 faction's, since those are the buyers it is for (an upper bound: only some of them look in
-Blackwater). The listing deposit is not counted yet. Below the trades, the
+Blackwater). Below the trades, the
 Alliance against Horde price gaps.
 
 Professions: Earn and Professions: Level share a **Buy reagents in Blackwater too**
@@ -210,6 +210,19 @@ option: each reagent comes from whichever of your house and the ruleset's Blackw
 is cheaper (the product still sells in your house), and the shopping lists say where. The
 model carries both sets of costs (`craft`'s `*_bw` fields, from a join to the ruleset's
 Blackwater house).
+
+## Listing deposits
+
+A listing's deposit is a share of the item's vendor sell price for its duration, at least
+1 copper; it comes back when the item sells and is lost when the listing expires. The rates
+are Classic's until Forever's are checked in game (`DEPOSIT_RATES` in `public/index.html`):
+faction houses 5% / 20% / 60% of the vendor price for 2 / 8 / 24 hours, Blackwater 75% / 150%
+/ 300%. Each sale estimates its wait: listed at the 10th percentile, the tenth of the listed
+units priced under it plus its own, at the selling house's sales a day. That picks the
+shortest duration covering the wait; past 24 hours each expected relist loses a deposit, and
+those expected losses come off profit, gold a day and the where-to-sell choice (on Earn,
+Level and Cross-faction). With no sales seen there is no estimate: the deposit at risk is
+shown, not counted. An alt's handoff in Blackwater sells at once, so its deposit comes back.
 
 ## World events
 

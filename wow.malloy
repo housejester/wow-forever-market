@@ -144,7 +144,7 @@ source: latest is forever.table('latest_market') extend {
   #(doc) Refine with where: houses.ruleset = 'Normal'; across rulesets the prices average.
   view: trade_prices is {
     where: is_house
-    group_by: item_id, items.name, items.item_class, items.quality
+    group_by: item_id, items.name, items.item_class, items.quality, items.vendor_gold
     aggregate: alliance_p10, horde_p10, blackwater_p10, alliance_listed, horde_listed, blackwater_listed
     limit: 50000
   }
