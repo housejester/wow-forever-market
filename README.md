@@ -48,6 +48,11 @@ matching each house's lowest buyouts against TradeSkillMaster's per-ruleset file
 The Ruleset and Faction pickers apply to every tab: a ruleset's houses combined, or,
 with a faction, one auction house (the model's `area`: "Normal" or "Normal · Horde").
 
+The app has two looks: Dark (the default, framed like an in-game tooltip) and Light
+(parchment), switched in the header and remembered per browser. Money shows as gold, silver
+and copper coins. The fonts, Cinzel and Alegreya Sans, are bundled in `public/vendor/fonts`
+under the SIL Open Font License (license files beside them).
+
 The data app shows medians and 10th percentiles, never the mean: a few joke
 listings at millions of gold make an item's mean meaningless.
 
