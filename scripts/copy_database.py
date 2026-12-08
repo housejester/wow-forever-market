@@ -128,11 +128,12 @@ def copy_table(src, dst, database, table, out: pathlib.Path, since, dry):
             done = dst.load(database, table, files[b:b + 40], mode="merge")
             print(f"{table}: merged {len(files[b:b + 40])} files ({done.get('status')})")
     else:
-        # A table without a key is replaced whole, in one load (they are all small).
-        if len(files) > 40:
-            raise RuntimeError(f"{table}: no key and {len(files)} files; too big to replace in one load")
-        done = dst.load(database, table, files, mode="replace")
-        print(f"{table}: replaced with {len(files)} files ({done.get('status')})")
+        # A table without a key is replaced whole, from one file: the pages joined.
+        one = tdir / "all.parquet"
+        con.execute(f"copy (select * from read_parquet({[str(f) for f in files]})) to '{one}' (format parquet)")
+        done = dst.load(database, table, [one], mode="replace")
+        one.unlink()
+        print(f"{table}: replaced from {len(files)} pages ({done.get('status')})")
     got = describe(dst, database, table).get("rowCount")
     want = meta.get("rowCount")
     print(f"{table}: target has {got} rows; source has {want}{'' if since or got == want else '  <-- MISMATCH'}")
