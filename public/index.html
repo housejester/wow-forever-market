@@ -219,7 +219,7 @@
           <th class="num">Profit each</th><th class="num" id="x-a-sold">Sold a day here</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card span-12">
-        <h2 id="x-b-title">Buy at home, list in Booty Bay</h2>
+        <h2 id="x-b-title">Buy at home, list in Blackwater</h2>
         <p class="hint" id="x-b-hint"></p>
         <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Home</th><th class="num">Blackwater</th><th class="num" id="x-b-other">Other side</th>
           <th class="num">List at</th><th class="num">Profit each</th><th class="num">Sold a day in Blackwater</th><th class="num" id="x-b-osold">Other side buys a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
@@ -264,7 +264,7 @@
       <label>Profession <select id="c-prof"><option value="">All professions</option></select></label>
       <label>Sells at least <select id="c-demand"><option value="0">any</option><option value="1" selected>1 a day</option><option value="5">5 a day</option><option value="20">20 a day</option></select></label>
       <label><input type="checkbox" id="c-cooldown"> Include cooldown recipes</label>
-      <label title="Each reagent from whichever of this house and Blackwater (Booty Bay) is cheaper"><input type="checkbox" id="c-bw"> Buy reagents in Blackwater too</label>
+      <label title="Each reagent from whichever of this house and the Blackwater house is cheaper"><input type="checkbox" id="c-bw"> Buy reagents in Blackwater too</label>
       <label>Rank by <span class="chips" id="c-rank">
         <button aria-pressed="true" data-v="profit">Profit</button><button aria-pressed="false" data-v="roi">Return</button><button aria-pressed="false" data-v="daily">Profit × sales</button></span></label>
     </div>
@@ -299,7 +299,7 @@
         <button aria-pressed="true" data-v="cheap">Cheapest</button><button aria-pressed="false" data-v="fast">Fewest crafts</button><button aria-pressed="false" data-v="sell">Sell as you go</button></span></label>
       <label id="l-days-label" hidden>Auction house sales over <input type="number" id="l-days" min="1" max="30" value="3"> days</label>
       <label><input type="checkbox" id="l-vendor" checked> Patterns sold by vendors</label>
-      <label title="Each reagent from whichever of this house and Blackwater (Booty Bay) is cheaper"><input type="checkbox" id="l-bw"> Buy reagents in Blackwater too</label>
+      <label title="Each reagent from whichever of this house and the Blackwater house is cheaper"><input type="checkbox" id="l-bw"> Buy reagents in Blackwater too</label>
       <label>Other patterns <select id="l-other"><option value="ah" selected>If on the auction house here</option><option value="any">Any (drops, quests, unknown)</option><option value="none">None</option></select></label>
     </div>
     <div class="grid">
@@ -694,7 +694,7 @@
       ? `Buy at Blackwater's 10th-percentile price (a buyer pays no cut) and list in the ${scope} ${home} house at its 10th percentile, less its 5% cut. Gold a day is the profit on what the ${home} house sells a day, up to what Blackwater has listed.`
       : "";
     document.getElementById("x-b-hint").textContent = home
-      ? `Buy at the ${home} house's 10th percentile and list in Blackwater (Booty Bay, Gadgetzan or Everlook) less its 15% cut, at the lower of Blackwater's price and the ${other} house's: ${other === "Alliance" ? "an Alliance" : "a Horde"} buyer only crosses over for less than their own house asks. With nothing in Blackwater, that ${other} price is the opening. Gold a day uses what Blackwater sells a day, so a trade with no Blackwater sales yet ranks low there; rank by profit each to see them.`
+      ? `Buy at the ${home} house's 10th percentile and list in Blackwater (its auctioneers are in Booty Bay, Gadgetzan and Everlook) less its 15% cut, at the lower of Blackwater's price and the ${other} house's: ${other === "Alliance" ? "an Alliance" : "a Horde"} buyer only crosses over for less than their own house asks. With nothing in Blackwater, that ${other} price is the opening. Gold a day uses what Blackwater sells a day, so a trade with no Blackwater sales yet ranks low there; rank by profit each to see them.`
       : "";
     if (!RULESETS.includes(scope) || !home) {
       const msg = !RULESETS.includes(scope) ? "Pick a ruleset above: each ruleset has its own Blackwater house." : "Pick Alliance or Horde above as your faction.";

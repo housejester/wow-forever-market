@@ -168,7 +168,7 @@ Cross-faction tab lists two trades through Blackwater:
 
 - **Buy in Blackwater, sell at home**: Blackwater's 10th-percentile price (a buyer pays no
   cut) against your house's, less its 5% cut.
-- **Buy at home, list in Booty Bay**: your house's price against Blackwater's, less its 15%
+- **Buy at home, list in Blackwater**: your house's price against Blackwater's, less its 15%
   cut, capped at what the other faction pays in its own house: their players buy from
   Blackwater only under that. An item missing from Blackwater but dear on the other side
   is the opening.
