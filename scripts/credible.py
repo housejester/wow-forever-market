@@ -31,14 +31,14 @@ class ApiError(RuntimeError):
 
 
 class Credible:
-    def __init__(self, org=None, env=None, cell=None, cred="cred"):
+    def __init__(self, org=None, env=None, cell=None, cred="cred", token=None):
         self.cell = cell or os.environ.get("CRED_CELL", "staging")
         self.org = org or os.environ["CRED_ORG"]
         self.env = env or os.environ["CRED_ENV"]
         prefix = HOSTS[self.cell]
         self.admin = f"https://{prefix + '-' if prefix else ''}admin.credibledata.com/api/v0"
         self.data = f"https://{self.org}.{prefix + '-' if prefix else ''}data.credibledata.com/api/v0"
-        token = os.environ.get("CRED_TOKEN")
+        token = token or os.environ.get("CRED_TOKEN")
         if token:
             self.auth = f"ApiKey {token}"
         else:

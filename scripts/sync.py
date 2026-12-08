@@ -40,6 +40,11 @@ or --daily), also
 Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
 staging). Auth: CRED_TOKEN (a group access token), else `cred token`.
 
+Mirror: with CRED_MIRROR_ORG set, every table write also goes to a second
+environment (CRED_MIRROR_CELL, CRED_MIRROR_ORG, CRED_MIRROR_ENV, CRED_MIRROR_TOKEN),
+the same database name. Reads come from the first only. A mirror write that fails is
+reported and never stops the sync; scripts/copy_database.py --since fills the gap.
+
 Run: python scripts/sync.py [--daily] [--force] [--out build/sync]
 """
 
@@ -74,6 +79,52 @@ KEYS = {
     "history.sales_estimates": ["data_at", "house_id", "item_id"],
     "history.sales_transfers": ["data_at", "house_id", "item_id"],
 }
+
+
+class Mirror:
+    """A Credible target whose writes (put_table, load) are repeated on a second one.
+
+    Reads and everything else go to the primary. The mirror's failures are printed
+    as GitHub warnings and never raised, so the primary's sync never waits on it.
+    """
+
+    def __init__(self, primary: Credible, mirror: Credible):
+        self.primary, self.mirror = primary, mirror
+
+    def __getattr__(self, name):
+        return getattr(self.primary, name)
+
+    def _also(self, name, args, kwargs):
+        try:
+            getattr(self.mirror, name)(*args, **kwargs)
+        except Exception as e:
+            print(f"::warning::mirror {self.mirror.cell}/{self.mirror.org}/{self.mirror.env}: {name} {args[1] if len(args) > 1 else ''} failed ({str(e)[:300]})")
+
+    def put_table(self, *args, **kwargs):
+        done = self.primary.put_table(*args, **kwargs)
+        self._also("put_table", args, kwargs)
+        return done
+
+    def load(self, *args, **kwargs):
+        done = self.primary.load(*args, **kwargs)
+        self._also("load", args, kwargs)
+        return done
+
+
+def target(cred_cmd: str):
+    """The environment to sync, and its mirror when CRED_MIRROR_ORG names one."""
+    cred = Credible(cred=cred_cmd)
+    if not os.environ.get("CRED_MIRROR_ORG"):
+        return cred
+    try:
+        mirror = Credible(org=os.environ["CRED_MIRROR_ORG"], env=os.environ["CRED_MIRROR_ENV"],
+                          cell=os.environ.get("CRED_MIRROR_CELL", "production"), cred=cred_cmd,
+                          token=os.environ.get("CRED_MIRROR_TOKEN") or None)
+    except Exception as e:
+        print(f"::warning::mirror not set up ({str(e)[:300]}); syncing {cred.cell}/{cred.org}/{cred.env} only")
+        return cred
+    print(f"mirroring writes to {mirror.cell}/{mirror.org}/{mirror.env}")
+    return Mirror(cred, mirror)
 
 
 def rows(path) -> int:
@@ -204,7 +255,7 @@ def main() -> None:
     args = ap.parse_args()
     os.environ.setdefault("CRED_ORG", "jimmeh")
     os.environ.setdefault("CRED_ENV", "wow-forever")
-    cred = Credible(cred=args.cred)
+    cred = target(args.cred)
     at = bnet.hour_now()
     daily = args.daily or daily_due(cred, at)
     out = args.out

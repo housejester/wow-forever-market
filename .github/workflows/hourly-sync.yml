@@ -8,6 +8,8 @@
 #
 # Secrets:
 #   CRED_TOKEN          group access token for the jimmeh org's wow-sync group (staging)
+#   CRED_TOKEN_PROD     group access token for the community org's wow-forever-sync group
+#                       (production, community-apps): every write is mirrored there
 #   BNET_CLIENT_ID      Battle.net API client
 #   BNET_CLIENT_SECRET
 name: Hourly market sync
@@ -41,6 +43,10 @@ jobs:
       CRED_ORG: jimmeh
       CRED_ENV: wow-forever
       CRED_TOKEN: ${{ secrets.CRED_TOKEN }}
+      CRED_MIRROR_CELL: production
+      CRED_MIRROR_ORG: community
+      CRED_MIRROR_ENV: community-apps
+      CRED_MIRROR_TOKEN: ${{ secrets.CRED_TOKEN_PROD }}
       BNET_CLIENT_ID: ${{ secrets.BNET_CLIENT_ID }}
       BNET_CLIENT_SECRET: ${{ secrets.BNET_CLIENT_SECRET }}
     steps:
