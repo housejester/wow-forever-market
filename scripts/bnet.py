@@ -94,6 +94,21 @@ class BattleNet:
     def get(self, path: str, namespace: str):
         return json.loads(self.raw(path, namespace))
 
+    def modified_since(self, path: str, namespace: str, since: dt.datetime) -> bool:
+        """Whether the resource changed after since (If-Modified-Since: a 304 with no body
+        when it has not). A 200's body is left unread."""
+        q = urllib.parse.urlencode({"namespace": namespace, "locale": "en_US"})
+        req = urllib.request.Request(f"https://{self.region}.api.blizzard.com{path}?{q}", headers={
+            "Authorization": f"Bearer {self.token}", "User-Agent": UA,
+            "If-Modified-Since": email.utils.format_datetime(since.astimezone(dt.timezone.utc), usegmt=True)})
+        try:
+            with urllib.request.urlopen(req, timeout=60):
+                return True
+        except urllib.error.HTTPError as e:
+            if e.code == 304:
+                return False
+            raise
+
 
 # Quantity-weighted percentiles of unit price, per house, for every house combined
 # (house_id 0) and for each ruleset's houses combined (1000 + ruleset id, from

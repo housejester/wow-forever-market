@@ -1,6 +1,9 @@
 """One run of the market sync: what the workflow does every hour.
 
-Every run
+Every run first asks Blizzard whether any house's auctions changed since the listings
+the previous run kept (a conditional request per house, a 304 with no body when not);
+when none did, it skips the snapshot, the sales estimate and the item details, since
+the last run already loaded that data (--force snapshots anyway). Otherwise
   1. snapshots every auction house (bnet.take_snapshot), then loads it twice:
      latest_market                 replaced: the current snapshot, for "now" views
      history.market_snapshots      appended (keyed by snapshot_at, house_id, item_id);
@@ -33,7 +36,7 @@ or --daily), also
 Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
 staging). Auth: CRED_TOKEN (a group access token), else `cred token`.
 
-Run: python scripts/sync.py [--daily] [--out build/sync]
+Run: python scripts/sync.py [--daily] [--force] [--out build/sync]
 """
 
 import argparse
@@ -104,6 +107,29 @@ def known_items(cred: Credible):
     return named, missing
 
 
+def unchanged_since(region: str, prev: pathlib.Path):
+    """When no house's auctions changed since the previous run's listings, the newest
+    refresh time those listings hold (the data the last run loaded); else None. Any
+    doubt (no previous listings, a failed check) is None: the run goes ahead."""
+    if not prev.exists():
+        return None
+    try:
+        houses = duckdb.connect().execute(
+            f"select house_id, max(data_at) from '{prev}' where data_at is not null group by 1 order by 1").fetchall()
+        if not houses:
+            return None
+        bn = bnet.BattleNet(region)
+        ns = f"dynamic-forever-{region}"
+        ruleset = min(r["id"] for r in bn.get("/data/wow/ruleset/index", ns)["rulesets"])
+        for house, at in houses:
+            if bn.modified_since(f"/data/wow/ruleset/{ruleset}/auctions/{house}", ns, at):
+                return None
+        return max(at for _, at in houses)
+    except Exception as e:   # a failed check never stops a run
+        print(f"snapshot: could not check for new data ({str(e)[:160]}); taking the snapshot")
+        return None
+
+
 def daily_due(cred: Credible, at) -> bool:
     """The once-a-day steps run in the first run after TSM's daily update (about
     08:40 UTC) that finds today's TSM files not loaded yet. Keyed to what is loaded,
@@ -165,6 +191,7 @@ def main() -> None:
     ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("build/sync"))
     ap.add_argument("--region", default="us")
     ap.add_argument("--daily", action="store_true", help="also run the once-a-day steps now")
+    ap.add_argument("--force", action="store_true", help="snapshot even when no house's data changed since the last run")
     ap.add_argument("--cred", default="cred", help="cred CLI command, for `cred token` when CRED_TOKEN is unset")
     ap.add_argument("--prev-listings", type=pathlib.Path, default=None,
                     help="the previous run's listings, for sales estimates (default: <out>/../listings/prev.parquet)")
@@ -177,12 +204,25 @@ def main() -> None:
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
 
+    prev = args.prev_listings or out.parent / "listings" / "prev.parquet"
+    loaded = None if args.force else unchanged_since(args.region, prev)
+    if loaded:
+        print(f"snapshot: no house changed since {loaded.astimezone(dt.timezone.utc):%Y-%m-%d %H:%M:%S} UTC, the data the last run loaded; "
+              "skipping the snapshot (--force to take it anyway)")
+    else:
+        snapshot(cred, args.region, at, out, prev, daily)
+
+    if daily:
+        run_daily(cred, args.region, at, out)
+    print(f"sync {at:%Y-%m-%d %H:00} UTC done{' (no new data)' if loaded else ''}{' (with daily steps)' if daily else ''}")
+
+
+def snapshot(cred: Credible, region: str, at, out: pathlib.Path, prev: pathlib.Path, daily: bool) -> None:
     listings = out / f"listings_{at:%Y%m%dT%H}.parquet"
-    snap = bnet.take_snapshot(args.region, out / f"market_{at:%Y%m%dT%H}.parquet", at, listings_dest=listings)
+    snap = bnet.take_snapshot(region, out / f"market_{at:%Y%m%dT%H}.parquet", at, listings_dest=listings)
     replace(cred, "latest_market", snap)
     append(cred, "history.market_snapshots", snap)
 
-    prev = args.prev_listings or out.parent / "listings" / "prev.parquet"
     try:
         est = sales.estimate(prev, listings, out / f"sales_{at:%Y%m%dT%H}.parquet")
         if est:
@@ -197,29 +237,29 @@ def main() -> None:
     if known is not None:
         named, missing = known
         todo = listed - named - (set() if daily else missing)
-        items = bnet.fetch_items(args.region, todo, out / f"items_{at:%Y%m%dT%H}.parquet")
+        items = bnet.fetch_items(region, todo, out / f"items_{at:%Y%m%dT%H}.parquet")
         if items:
             append(cred, "history.items", items)
 
-    if daily:
-        day = at.date().isoformat()
-        collect.collect_tsm(args.region, day, out)
-        collect.collect_tsm_realms(args.region, day, out)
-        region_file = out / "tsm_region" / f"{day}.parquet"
-        realm_file = out / "tsm_realm" / f"{day}.parquet"
-        replace(cred, "tsm_latest", region_file)
-        append(cred, "history.tsm_region", region_file)
-        if realm_file.exists():
-            append(cred, "history.tsm_realm", realm_file)
-        con = duckdb.connect()
-        con.execute(f"copy (select * from read_csv('{REPO / 'houses.csv'}', header=true)) to '{out / 'houses.parquet'}' (format parquet)")
-        con.execute(f"""copy (select cast(day as date) as event_date, kind, title, url
-                             from read_csv_auto('{REPO / 'events.csv'}', header=true)) to '{out / 'events.parquet'}' (format parquet)""")
-        replace(cred, "houses", out / "houses.parquet")
-        replace(cred, "events", out / "events.parquet")
-        refresh_recipes(cred, args.region, out)
-        replace(cred, "calendar", events.calendar(out / "calendar.parquet", at.date()))
-    print(f"sync {at:%Y-%m-%d %H:00} UTC done{' (with daily steps)' if daily else ''}")
+
+def run_daily(cred: Credible, region: str, at, out: pathlib.Path) -> None:
+    day = at.date().isoformat()
+    collect.collect_tsm(region, day, out)
+    collect.collect_tsm_realms(region, day, out)
+    region_file = out / "tsm_region" / f"{day}.parquet"
+    realm_file = out / "tsm_realm" / f"{day}.parquet"
+    replace(cred, "tsm_latest", region_file)
+    append(cred, "history.tsm_region", region_file)
+    if realm_file.exists():
+        append(cred, "history.tsm_realm", realm_file)
+    con = duckdb.connect()
+    con.execute(f"copy (select * from read_csv('{REPO / 'houses.csv'}', header=true)) to '{out / 'houses.parquet'}' (format parquet)")
+    con.execute(f"""copy (select cast(day as date) as event_date, kind, title, url
+                         from read_csv_auto('{REPO / 'events.csv'}', header=true)) to '{out / 'events.parquet'}' (format parquet)""")
+    replace(cred, "houses", out / "houses.parquet")
+    replace(cred, "events", out / "events.parquet")
+    refresh_recipes(cred, region, out)
+    replace(cred, "calendar", events.calendar(out / "calendar.parquet", at.date()))
 
 
 if __name__ == "__main__":

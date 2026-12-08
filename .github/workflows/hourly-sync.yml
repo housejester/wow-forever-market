@@ -1,6 +1,9 @@
-# Snapshots every WoW: Forever auction house each hour and appends it, with an
-# estimate of what sold since the previous run, to the app's Credible database; once a day (the first run after 09:00 UTC) also loads
-# TradeSkillMaster's files. History lives in the database's keyed tables, which
+# Snapshots every WoW: Forever auction house and appends it, with an estimate of
+# what sold since the previous run, to the app's Credible database; once a day (the
+# first run after 09:00 UTC) also loads TradeSkillMaster's files. Started by the
+# Cloudflare scheduler (scheduler/) a minute after Blizzard refreshes the data, or by
+# hand; a run finds no house changed since the last one skips the snapshot unless
+# forced. History lives in the database's keyed tables, which
 # loads only ever append to (scripts/sync.py).
 #
 # Secrets:
@@ -10,10 +13,12 @@
 name: Hourly market sync
 
 on:
-  schedule:
-    - cron: "54 * * * *"
   workflow_dispatch:
     inputs:
+      force:
+        description: Snapshot even when no house's data changed since the last run
+        type: boolean
+        default: false
       daily:
         description: Also run the once-a-day steps (TradeSkillMaster, houses, events)
         type: boolean
@@ -58,7 +63,7 @@ jobs:
 
       - name: Snapshot and append
         working-directory: scripts
-        run: python -u sync.py --out ../build/sync --prev-listings ../build/listings/prev.parquet ${{ inputs.daily && '--daily' || '' }}
+        run: python -u sync.py --out ../build/sync --prev-listings ../build/listings/prev.parquet ${{ inputs.daily && '--daily' || '' }} ${{ inputs.force && '--force' || '' }}
 
       - name: Save this run's listings
         uses: actions/cache/save@v4

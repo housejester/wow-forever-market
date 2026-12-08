@@ -1,6 +1,5 @@
 # Cloudflare Worker that starts the market sync as soon as Blizzard refreshes the
-# auction data (worker.js). GitHub's own schedule for this repo fires only every 6
-# to 9 hours. Deploy: npx wrangler deploy
+# auction data (worker.js); the workflow has no schedule of its own. Deploy: npx wrangler deploy
 # Secrets (set once, never in this file), each with: npx wrangler secret put NAME
 #   GITHUB_TOKEN        fine-grained token for housejester/wow-forever-market, Actions: read and write
 #   BNET_CLIENT_ID      the Battle.net API client the sync uses

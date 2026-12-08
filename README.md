@@ -204,9 +204,18 @@ since the refresh it last started a run for (a conditional request: a `304` with
 body when it hasn't) and starts the workflow through GitHub's API as soon as it has,
 so a snapshot lands a few minutes after Blizzard publishes it rather than up to an
 hour later. If no run has started for 75 minutes it starts one anyway. It re-enables
-the workflow first, in case GitHub disabled it for inactivity. The workflow's own
-cron stays as a backup (GitHub fires it only every 6 to 9 hours here); a run on data
-that has not changed rewrites the same hour and adds no sales.
+the workflow first, in case GitHub disabled it for inactivity. The workflow has no
+schedule of its own.
+
+Each run also checks before it snapshots: one conditional request per house against
+the refresh times in the previous run's listings. When no house changed (a fallback
+start while Blizzard is late, or a second start for the same refresh), it skips the
+snapshot, the sales estimate and the item details, and still runs the daily steps when
+they are due. Start it by hand with `force` to snapshot anyway:
+
+```
+gh workflow run hourly-sync.yml -f force=true
+```
 
 ```
 cd scheduler
