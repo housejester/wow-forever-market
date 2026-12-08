@@ -398,6 +398,9 @@ source: craft is forever.table('craft_lines') extend {
   join_one: product is items on product.item_id = recipes.product_item_id
   join_one: product_sales is tsm on product_sales.item_id = recipes.product_item_id
   join_one: pattern_market is latest on pattern_market.house_id = house_id and pattern_market.item_id = recipes.recipe_item_id
+  #(doc) The Blackwater house of this house's ruleset, and the reagent's market there
+  join_one: bw_house is houses on bw_house.ruleset_id = houses.ruleset_id and bw_house.faction = 'Blackwater'
+  join_one: bw_market is latest on bw_market.house_id = bw_house.house_id and bw_market.item_id = reagent_item_id
 
   dimension:
     #(doc) "Normal · Alliance": the house's ruleset and faction
@@ -412,6 +415,13 @@ source: craft is forever.table('craft_lines') extend {
     unpriced is not buy_from_vendor and ah_unit is null
     line_ah_gold is quantity * ah_unit / 10000
     line_vendor_gold is quantity * vendor_unit / 10000
+    #(doc) With Blackwater too: the reagent's price in Blackwater, and the cheaper of the two
+    bw_unit is bw_market.p10_unit
+    ah_unit_bw is pick bw_unit when bw_unit is not null and (ah_unit is null or bw_unit < ah_unit) else ah_unit
+    buys_in_blackwater is bw_unit is not null and (ah_unit is null or bw_unit < ah_unit)
+    buy_from_vendor_bw is vendor_unit is not null and (ah_unit_bw is null or vendor_unit <= ah_unit_bw)
+    unpriced_bw is not buy_from_vendor_bw and ah_unit_bw is null
+    line_ah_gold_bw is quantity * ah_unit_bw / 10000
     #(doc) The auction house's cut of a sale: 15% in Blackwater, 5% in a faction house
     ah_cut is pick 0.15 when houses.faction = 'Blackwater' else 0.05
 
@@ -425,6 +435,14 @@ source: craft is forever.table('craft_lines') extend {
     vendor_cost is line_vendor_gold.sum() { where: buy_from_vendor }
     #(doc) Gold for every reagent of one craft, before vendor discounts
     craft_cost is ifnull(ah_cost, 0) + ifnull(vendor_cost, 0)
+    #(doc) The same costs when reagents may also be bought in the ruleset's Blackwater house,
+    #(doc) wherever each is cheaper (the product still sells in this house)
+    unpriced_reagents_bw is count() { where: unpriced_bw }
+    ah_cost_bw is line_ah_gold_bw.sum() { where: not buy_from_vendor_bw }
+    vendor_cost_bw is line_vendor_gold.sum() { where: buy_from_vendor_bw }
+    craft_cost_bw is ifnull(ah_cost_bw, 0) + ifnull(vendor_cost_bw, 0)
+    #(doc) Reagents of one craft that are cheaper in Blackwater
+    blackwater_reagents is count() { where: buys_in_blackwater and not buy_from_vendor_bw }
     #(doc) Units one craft makes (an average for recipes that make a range)
     units_made is recipes.quantity_made.max()
     #(doc) The product's 10th-percentile unit price in this house now, gold
@@ -467,7 +485,11 @@ source: craft is forever.table('craft_lines') extend {
       pattern_ah_price, pattern_listed
       #(doc) For a cooldown recipe: its profit times the times a day it can be made
       profit_per_day is profit * recipes.crafts_per_day.max()
-    having: unpriced_reagents = 0 and product_price > 0
+      unpriced_reagents, unpriced_reagents_bw, ah_cost_bw, vendor_cost_bw, craft_cost_bw, blackwater_reagents
+      crafts_per_day is recipes.crafts_per_day.max()
+    // Every reagent priced here, or here and in Blackwater: unpriced_reagents = 0 for the
+    // first (profit and roi are this house's alone)
+    having: unpriced_reagents_bw = 0 and product_price > 0
     order_by: profit desc
     limit: 50000
   }
@@ -489,6 +511,10 @@ source: craft is forever.table('craft_lines') extend {
       ah_price is ah_unit / 10000
       vendor_price is vendor_unit / 10000
       listed is reagent_market.quantity
+      #(doc) With Blackwater too: where to buy it, its price and what Blackwater has listed
+      buy_at_bw is pick 'Vendor' when buy_from_vendor_bw pick 'Blackwater' when buys_in_blackwater pick 'Auction house' when ah_unit is not null else 'No price'
+      ah_price_bw is ah_unit_bw / 10000
+      listed_bw is bw_market.quantity
     order_by: quantity desc
   }
 
@@ -508,6 +534,7 @@ source: craft is forever.table('craft_lines') extend {
     aggregate:
       units_made, reagent_count, unpriced_reagents, ah_cost, vendor_cost, craft_cost
       product_price, sale_value, vendor_value, product_listed, pattern_ah_price, pattern_listed, sold_per_day
+      unpriced_reagents_bw, ah_cost_bw, vendor_cost_bw, craft_cost_bw, blackwater_reagents
     order_by: yellow_skill
     limit: 5000
   }

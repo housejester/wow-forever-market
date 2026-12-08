@@ -179,6 +179,12 @@ Prices count only when at least three units are listed; a trade shows when it cl
 buying house has listed. The listing deposit is not counted yet. Below the trades, the
 Alliance against Horde price gaps.
 
+Professions: Earn and Professions: Level share a **Buy reagents in Blackwater too**
+option: each reagent comes from whichever of your house and the ruleset's Blackwater house
+is cheaper (the product still sells in your house), and the shopping lists say where. The
+model carries both sets of costs (`craft`'s `*_bw` fields, from a join to the ruleset's
+Blackwater house).
+
 ## World events
 
 The Events tab lists what is on and what is coming in the

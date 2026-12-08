@@ -264,6 +264,7 @@
       <label>Profession <select id="c-prof"><option value="">All professions</option></select></label>
       <label>Sells at least <select id="c-demand"><option value="0">any</option><option value="1" selected>1 a day</option><option value="5">5 a day</option><option value="20">20 a day</option></select></label>
       <label><input type="checkbox" id="c-cooldown"> Include cooldown recipes</label>
+      <label title="Each reagent from whichever of this house and Blackwater (Booty Bay) is cheaper"><input type="checkbox" id="c-bw"> Buy reagents in Blackwater too</label>
       <label>Rank by <span class="chips" id="c-rank">
         <button aria-pressed="true" data-v="profit">Profit</button><button aria-pressed="false" data-v="roi">Return</button><button aria-pressed="false" data-v="daily">Profit × sales</button></span></label>
     </div>
@@ -298,6 +299,7 @@
         <button aria-pressed="true" data-v="cheap">Cheapest</button><button aria-pressed="false" data-v="fast">Fewest crafts</button><button aria-pressed="false" data-v="sell">Sell as you go</button></span></label>
       <label id="l-days-label" hidden>Auction house sales over <input type="number" id="l-days" min="1" max="30" value="3"> days</label>
       <label><input type="checkbox" id="l-vendor" checked> Patterns sold by vendors</label>
+      <label title="Each reagent from whichever of this house and Blackwater (Booty Bay) is cheaper"><input type="checkbox" id="l-bw"> Buy reagents in Blackwater too</label>
       <label>Other patterns <select id="l-other"><option value="ah" selected>If on the auction house here</option><option value="any">Any (drops, quests, unknown)</option><option value="none">None</option></select></label>
     </div>
     <div class="grid">
@@ -826,7 +828,14 @@
     get(k, d) { try { return localStorage.getItem(`craft.${k}`) ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(`craft.${k}`, v); } catch { /* private window */ } },
   };
-  const craft = { rank: "profit", rows: [], open: null, crafts: 1 };
+  const craft = { rank: "profit", raw: [], rows: [], open: null, crafts: 1 };
+  // Buying reagents in Blackwater too: each reagent from whichever of this house and the
+  // ruleset's Blackwater house is cheaper; the product still sells here. The model carries
+  // both sets of prices (the *_bw fields) and this picks one.
+  const useBw = () => document.getElementById("c-bw").checked;
+  const adoptCraft = (r) => useBw() ? { ...r, ah_cost: r.ah_cost_bw, vendor_cost: r.vendor_cost_bw, craft_cost: r.craft_cost_bw, unpriced_reagents: r.unpriced_reagents_bw } : r;
+  const adoptLine = (x) => useBw() ? { ...x, buy_at: x.buy_at_bw, ah_price: x.ah_price_bw, listed: x.buy_at_bw === "Blackwater" ? x.listed_bw : x.listed } : x;
+  const onAh = (x) => x.buy_at === "Auction house" || x.buy_at === "Blackwater";
   const vendorFactor = () => (1 - Number(document.getElementById("c-barter").value)) * (1 - Number(document.getElementById("c-rep").value));
   const withDiscount = (r) => {
     const cost = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * vendorFactor();
@@ -853,6 +862,23 @@
   }
   const setChips = (id, v) => { for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute("aria-pressed", String(b.dataset.v === v)); };
 
+  {
+    const boxes = ["c-bw", "l-bw"].map(id => document.getElementById(id));
+    const on = store.get("bw", "0") === "1";
+    for (const box of boxes) {
+      box.checked = on;
+      box.addEventListener("change", () => {
+        for (const other of boxes) other.checked = box.checked;
+        store.set("bw", box.checked ? "1" : "0");
+        craft.rows = craft.raw.map(adoptCraft).filter(r => r.unpriced_reagents === 0);
+        if (loaded.crafting) drawCrafts();
+        if (loaded.leveling && level.rawRecipes) {
+          level.recipes = level.rawRecipes.map(adoptCraft); level.lines = level.rawLines.map(adoptLine);
+          drawRoute();
+        }
+      });
+    }
+  }
   for (const id of ["c-barter", "c-rep"]) {
     const sel = document.getElementById(id);
     const saved = store.get(id, "0");
@@ -888,7 +914,8 @@
     if (faction()) where.push(`houses.faction = '${faction()}'`);
     if (RULESETS.includes(scope)) where.push(`houses.ruleset = '${scope}'`);
     try {
-      craft.rows = await run("craft", `opportunities + { where: ${where.join(" and ")} }`);
+      craft.raw = await run("craft", `opportunities + { where: ${where.join(" and ")} }`);
+      craft.rows = craft.raw.map(adoptCraft).filter(r => r.unpriced_reagents === 0);
       craft.open = null;
       const sel = document.getElementById("c-prof"), keep = sel.value;
       const profs = [...new Set(craft.rows.map(r => r.profession))].sort();
@@ -955,7 +982,7 @@
         const cur = makers.get(m.product_item_id);
         if (!cur || each < cur.each) makers.set(m.product_item_id, { ...m, each });
       }
-      const lines = shoppingCache.get(k).map(x => {
+      const lines = shoppingCache.get(k).map(adoptLine).map(x => {
         const unit = x.buy_at === "Vendor" ? x.vendor_price * f : x.ah_price;
         const make = makers.get(x.reagent_item_id);
         return { ...x, unit, need: x.quantity * n, total: unit * x.quantity * n, make: make && make.each < unit ? make : null };
@@ -991,7 +1018,7 @@
             <tr class="gap" aria-hidden="true"><td colspan="7"></td></tr>` +
             lines.map((x, i) => `<tr class="${i === lines.length - 1 ? "sub" : ""}"><td style="padding-left:20px">${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
               <td>${esc(x.buy_at)}</td><td class="num">${moneyExact(x.unit)}</td><td class="num">${paren(x.total)}</td><td></td>
-              <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>` +
+              <td class="num ${onAh(x) && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>` +
               (x.make ? `<tr><td colspan="7" class="hint" style="padding-left:32px">or make it: ${esc(x.make.recipe_name)} (${esc(x.make.profession)}${x.make.learned_from === "tool" ? `, with ${esc(x.make.recipe_item_name)}` : ""}) for ${money(x.make.each)} each${x.make.has_cooldown ? `, one per ${cooldownText(x.make.cooldown_hours)} cooldown; or sell that one for ${money(x.make.sale_value / (x.make.units_made || 1))} instead` : ""}</td></tr>` : "")).join("") +
             `<tr><td colspan="5"><b>Less reagents</b></td><td class="num">${paren(total, true)}</td><td></td></tr>
             <tr class="total"><td colspan="5">Profit</td><td class="num">${profit >= 0 ? moneyExact(profit) : paren(-profit)}</td><td></td></tr>` +
@@ -1058,7 +1085,8 @@
       const [recipes, lines, ranks] = await Promise.all([run("craft", `leveling + { where: ${where} }`), run("craft", `shopping_list + { where: ${where}; limit: 20000 }`),
         run("profession_ranks", `ranks + { where: profession = '${prof}' }`).catch(() => [])]);
       if (level.key !== key) return;
-      level.recipes = recipes; level.lines = lines; level.ranks = ranks; level.open = null; level.crafts = {};
+      level.rawRecipes = recipes; level.rawLines = lines;
+      level.recipes = recipes.map(adoptCraft); level.lines = lines.map(adoptLine); level.ranks = ranks; level.open = null; level.crafts = {};
       drawRoute();
     } catch (e) { showError("Professions: Level", e); }
   }
@@ -1276,7 +1304,7 @@
     const gross = list.reduce((a, x) => a + x.total, 0);
     document.querySelector("#t-route-shop tbody").innerHTML = list.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td>
       <td class="num">${x.need.toLocaleString()}</td><td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
-      <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("") +
+      <td class="num ${onAh(x) && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("") +
       (list.length ? `<tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(gross)}</b></td><td></td></tr>
         <tr><td colspan="4">Comes back from what you make (${esc(document.getElementById("l-sell").selectedOptions[0].text.toLowerCase())})</td><td class="num">${money(back)}</td><td></td></tr>` : "");
   }
@@ -1302,7 +1330,7 @@
       <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody>
       ${lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
         <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
-        <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("")}
+        <td class="num ${onAh(x) && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("")}
       <tr><td colspan="4"><b>Reagents</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
       ${back > 0 ? `<tr><td colspan="4">Comes back from what you make</td><td class="num">${money(back)}</td><td></td></tr>` : ""}
       </tbody></table>`;
