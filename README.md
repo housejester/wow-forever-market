@@ -99,6 +99,16 @@ client's ItemEffect, SpellEffect and SpellReagents tables. Each recipe's shoppin
 shows where making a reagent yourself beats buying it, and the profit if you do; the
 Find box searches every recipe by product or name, profitable or not.
 
+**Where it sells.** With a ruleset picked, each craft sells where it pays most: your house;
+Blackwater, under the lower of Blackwater's price and the other faction's, less 15%; or,
+with **I have a character on the other side** ticked, the other faction's house less 5%,
+handed over in Blackwater at the break-even price (cost ÷ 0.85, whose 15% cut is the
+handoff's cost). **Sell: at home only** turns that off. A product not listed at home now
+but stocked there at least half of the last week is priced at its usual price, flagged.
+"Sold / day" and gold a day use the estimated sales of the house it sells in (the last 7 days
+of the hourly sales estimates); TradeSkillMaster's region-wide figure stays in a craft's
+detail, which also compares every place it could sell.
+
 ## Professions: Level
 
 The Professions: Level tab plans a route up a profession in one auction house at today's

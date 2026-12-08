@@ -505,8 +505,9 @@ source: craft is forever.table('craft_lines') extend {
       unpriced_reagents, unpriced_reagents_bw, ah_cost_bw, vendor_cost_bw, craft_cost_bw, blackwater_reagents
       crafts_per_day is recipes.crafts_per_day.max()
     // Every reagent priced here, or here and in Blackwater: unpriced_reagents = 0 for the
-    // first (profit and roi are this house's alone)
-    having: unpriced_reagents_bw = 0 and product_price > 0
+    // first. Products not listed here now are kept (product_price, sale_value and profit null):
+    // they may sell in another house, or here at their usual price.
+    having: unpriced_reagents_bw = 0
     order_by: profit desc
     limit: 50000
   }
