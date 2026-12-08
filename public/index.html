@@ -216,14 +216,14 @@
       <div class="card span-12">
         <h2 id="x-a-title">Buy in Blackwater, sell at home</h2>
         <p class="hint" id="x-a-hint"></p>
-        <div class="scroll"><table id="t-xa"><thead><tr><th>Item</th><th class="num">Buy in Blackwater</th><th class="num">Listed in Blackwater</th><th class="num" title="Share of the last 7 days' hours Blackwater had any listed, and how many on average then">Blackwater stock, last 7 days</th><th class="num" id="x-a-home">Sell at home</th>
+        <div class="scroll"><table id="t-xa"><thead><tr><th>Item</th><th class="num">Buy in Blackwater</th><th class="num" id="x-a-home">Sell at home</th>
           <th class="num">Profit each</th><th class="num" id="x-a-sold">Home sells a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card span-12">
         <h2 id="x-b-title">Buy at home, list in Blackwater</h2>
         <p class="hint" id="x-b-hint"></p>
-        <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Buy at home</th><th class="num" id="x-b-supply">Home supply</th>
-          <th class="num" id="x-b-list">List in Blackwater at</th><th class="num">Profit each</th><th class="num" id="x-b-osold">Buyers a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+        <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Buy at home</th>
+          <th class="num" id="x-b-list">List in Blackwater at</th><th class="num">Profit each</th><th class="num" id="x-b-osold" title="The larger of what Blackwater and the other faction's house sell a day">Buyers a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="span-12"><h2 style="font:700 16px var(--head);color:var(--head-ink);margin:8px 0 0">Alliance against Horde</h2></div>
       <div class="card kpi span-4"><div class="label">Cheaper on Alliance</div><div class="value Alliance" id="k-ally">–</div><div class="note" id="k-ally-n"></div></div>
@@ -704,17 +704,16 @@
     document.getElementById("x-a-home").textContent = home ? `Sell in ${home}` : "Sell at home";
     document.getElementById("x-a-sold").textContent = home ? `${home} sells a day` : "Home sells a day";
     document.getElementById("x-b-home").textContent = home ? `Buy in ${home}` : "Buy at home";
-    document.getElementById("x-b-supply").textContent = home ? `${home} supply` : "Home supply";
     document.getElementById("x-a-hint").textContent = home
-      ? `Buy at Blackwater's 10th-percentile price (a buyer pays no cut) and list in the ${scope} ${home} house at its 10th percentile, less its 5% cut. Only items Blackwater had listed in at least half of the last week's hours: stock there now and then is no plan. Gold a day is the profit on what the ${home} house sells a day, up to what Blackwater has listed now.`
+      ? `Buy at Blackwater's 10th-percentile price (a buyer pays no cut) and list in the ${scope} ${home} house at its 10th percentile, less its 5% cut. Only items Blackwater had listed in at least half of the last week's hours: stock there now and then is no plan. Gold a day is the profit on what the ${home} house sells a day, up to what Blackwater has listed now. Click a trade for its stock, sales and the full sum.`
       : "";
     document.getElementById("x-b-hint").textContent = home
-      ? `Buy at the ${home} house's 10th percentile and list in Blackwater (its auctioneers are in Booty Bay, Gadgetzan and Everlook) less its 15% cut, at the lower of Blackwater's price and the ${other} house's: ${other === "Alliance" ? "an Alliance" : "a Horde"} buyer only crosses over for less than their own house asks. With nothing in Blackwater, that ${other} price is the opening: list a little under it to give them a reason to come over. Gold a day uses the larger of what Blackwater and the ${other} house sell a day, up to what your house has listed: an upper bound, since only some ${other} buyers look in Blackwater.`
+      ? `Buy at the ${home} house's 10th percentile and list in Blackwater (its auctioneers are in Booty Bay, Gadgetzan and Everlook) less its 15% cut, at the lower of Blackwater's price and the ${other} house's: ${other === "Alliance" ? "an Alliance" : "a Horde"} buyer only crosses over for less than their own house asks. With nothing in Blackwater, that ${other} price is the opening: list a little under it to give them a reason to come over. Gold a day uses the larger of what Blackwater and the ${other} house sell a day, up to what your house has listed: an upper bound, since only some ${other} buyers look in Blackwater. Click a trade for your house's supply, both prices it is listed against, and the full sum.`
       : "";
     if (!RULESETS.includes(scope) || !home) {
       const msg = !RULESETS.includes(scope) ? "Pick a ruleset above: each ruleset has its own Blackwater house." : "Pick Alliance or Horde above as your faction.";
-      document.querySelector("#t-xa tbody").innerHTML = empty(msg, 8);
-      document.querySelector("#t-xb tbody").innerHTML = empty(msg, 7);
+      document.querySelector("#t-xa tbody").innerHTML = empty(msg, 6);
+      document.querySelector("#t-xb tbody").innerHTML = empty(msg, 6);
       return;
     }
     const cls = document.getElementById("f-class").value;
@@ -733,11 +732,10 @@
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
     const ctx = { home, other, hk, ok };
     document.querySelector("#t-xa tbody").innerHTML = a.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
-        <td class="num">${listed(x.r.blackwater_listed)}</td><td class="num">${Math.round(100 * x.r.bw_in_stock)}%${x.r.bw_listed_avg != null ? ` · about ${Math.round(x.r.bw_listed_avg).toLocaleString()}` : ""}</td>
         <td class="num">${money(x.price)}</td><td class="num up">${money(x.profit)}</td>
         <td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
-        (trade.open === x.key ? `<tr class="shop"><td colspan="8">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
-      || empty("Nothing reliably stocked in Blackwater costs less there than it sells for here, after the cut.", 8);
+        (trade.open === x.key ? `<tr class="shop"><td colspan="6">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
+      || empty("Nothing reliably stocked in Blackwater costs less there than it sells for here, after the cut.", 6);
 
     // Home supply: listed now (MIN_LISTED or more), or none now but stocked in at least
     // MIN_IN_STOCK of the week's hours, priced at its usual price then and flagged.
@@ -754,20 +752,14 @@
         const units = Math.min(demand, supply);
         return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, usual, price, profit, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
       }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
-    const supplyCell = (x) => {
-      const st = x.r.stock?.[hk];
-      const now = x.usual ? '<span class="down">none listed now</span>' : `${listed(x.r[`${hk}_listed`])} listed now`;
-      const s = x.r[`${hk}_sold_per_day`];
-      return `${now}<div class="hint" style="margin:0">${st ? `in stock ${Math.round(100 * st.share)}% of the week` : "not seen this week"} · ${s >= 0.05 ? `${sold(s)} sold a day` : "no sales seen"}</div>`;
-    };
     document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
-        <td class="num">${money(x.cost)}${x.usual ? '<div class="hint" style="margin:0">usual price</div>' : ""}</td><td class="num">${supplyCell(x)}</td>
-        <td class="num">${money(x.price)}<div class="hint" style="margin:0">Blackwater ${x.bw == null ? "none listed" : money(x.bw)} · ${other} ${x.theirs == null ? "none listed" : money(x.theirs)}</div></td>
+        <td class="num">${money(x.cost)}${x.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}</td>
+        <td class="num">${money(x.price)}</td>
         <td class="num up">${money(x.profit)}</td>
-        <td class="num">${sold(Math.max(x.perDaySold, x.r[`${ok}_sold_per_day`] ?? 0))}<div class="hint" style="margin:0">Blackwater ${sold(x.perDaySold)} · ${other} ${sold(x.r[`${ok}_sold_per_day`])}</div></td>
+        <td class="num">${sold(x.demand)}</td>
         <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
-        (trade.open === x.key ? `<tr class="shop"><td colspan="7">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
-      || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 7);
+        (trade.open === x.key ? `<tr class="shop"><td colspan="6">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
+      || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 6);
     trade.shown = new Map([...a, ...b].map(x => [x.key, x]));
   }
 
