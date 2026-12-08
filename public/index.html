@@ -81,6 +81,7 @@
   .badge { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--line);
            border-radius: 999px; padding: 0 7px; margin-left: 6px; font-weight: 400; }
   .err { background: #fdecea; color: #8a1c13; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+  tr.gap td { height: 22px; padding: 0; border: 0; background: transparent; }
 </style>
 </head>
 <body>
@@ -1061,7 +1062,7 @@
     document.getElementById("k-ldisc").textContent = pct(1 - vendorFactor());
     const color = (r, s) => s < r.yellow_skill ? "orange" : s < r.green_skill ? "yellow" : "green";
     const rows = [];
-    const marker = (k) => `<tr><td colspan="6" class="hint" style="padding:8px">${k.name === "Apprentice" ? "First:" : `By ${k.prevCap}:`} ${rankText(k)}</td></tr>`;
+    const marker = (k) => (k.name === "Apprentice" ? "" : `<tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>`) + `<tr><td colspan="6" class="hint" style="padding:8px">${k.name === "Apprentice" ? "First:" : `By ${k.prevCap}:`} ${rankText(k)}</td></tr>`;
     for (const k of ranksNeeded.filter(k => k.name === "Apprentice")) rows.push(marker(k));
     for (const st of steps) {
       for (const k of ranksNeeded.filter(k => k.name !== "Apprentice" && k.prevCap >= st.from && k.prevCap < st.to)) rows.push(marker(k));
@@ -1256,8 +1257,11 @@
       const total = gold + [...steady, ...long].reduce((a, r) => a + (r.value ?? 0), 0);
       cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num">Each</th><th class="num">Value per run</th><th class="num">On the AH</th></tr></thead><tbody>
         <tr><td colspan="4"><b>Gold</b> <span class="hint" style="margin:0">${bosses ? `from its ${d.boss_count ?? 0} bosses` : `from ${(d.mob_count ?? 0).toLocaleString()} mobs, ${d.boss_count ?? 0} of them bosses`}</span></td><td class="num"><b>${money(gold)}</b></td><td></td></tr>
+        <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
         ${section("Steady loot", "seen at least once in 10 runs", steady)}
+        <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
         ${section("Long shots", "rarer than once in 10 runs", long)}
+        <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
         <tr><td colspan="4"><b>Per run</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
         </tbody></table>
         <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now, valued as if every unit sells; red marks a drop that would be a large share of what is on the auction house, where selling a run's worth would push the price down or take a while.</p>`;
