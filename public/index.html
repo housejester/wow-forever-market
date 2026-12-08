@@ -122,7 +122,7 @@
       </div>
       <div class="card span-4">
         <h2>Market by class today</h2>
-        <p class="hint">Gold listed here now, and gold traded per day across every ruleset (TradeSkillMaster).</p>
+        <p class="hint">Gold on the auction house now, and gold traded per day across every ruleset (TradeSkillMaster).</p>
         <div class="scroll"><table id="t-classes"><thead><tr><th>Class</th><th class="num">Items</th><th class="num">Listed</th><th class="num">Traded / day</th></tr></thead><tbody></tbody></table></div>
       </div>
 
@@ -251,8 +251,8 @@
       </div>
       <div class="card span-12">
         <h2>Shopping list for the whole route</h2>
-        <p class="hint">Every reagent the route uses, at this house's prices now. A large order climbs past the 10th-percentile price; red means fewer are listed here than the route needs.</p>
-        <div class="scroll"><table id="t-route-shop"><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">Listed here</th></tr></thead><tbody></tbody></table></div>
+        <p class="hint">Every reagent the route uses, at this house's prices now. A large order climbs past the 10th-percentile price; red means fewer are on the auction house than the route needs.</p>
+        <div class="scroll"><table id="t-route-shop"><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody></tbody></table></div>
       </div>
     </div>
   </section>
@@ -811,7 +811,7 @@
         </div>
         <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r).long}. Not counted in the profit.</p>
         ${r.has_cooldown ? `<p class="hint" style="margin:0 0 8px">Cooldown: ${cooldownText(r.cooldown_hours)}${r.cooldown_group !== r.recipe_name ? `, shared with every recipe in ${esc(r.cooldown_group)}: making any one starts it for all` : ""}. The profit shown is for one craft, so per cooldown: about ${money(r.profit * 24 / r.cooldown_hours)} a day if you make it every time it is ready${r.cooldown_hours < 12 ? " (and are there to)" : ""}.</p>` : ""}
-        <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">Listed here</th></tr></thead><tbody>
+        <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody>
         ${lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
           <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
           <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>` +
@@ -821,7 +821,7 @@
         <tr><td colspan="4"><b>Profit</b></td><td class="num ${r.sale_value * n - total >= 0 ? "up" : "down"}"><b>${r.sale_value * n - total >= 0 ? "" : "−"}${money(Math.abs(r.sale_value * n - total))}</b></td><td></td></tr>
         ${madeTotal < total - 0.0001 ? `<tr><td colspan="4"><b>Profit making the reagents marked above yourself</b>${lines.some(x => x.make?.has_cooldown) ? `<div class="hint" style="margin:0">A reagent made on a cooldown could be sold instead, so most of that is what selling it would bring; the craft itself adds ${money(r.sale_value * n - madeTotal - lines.filter(x => x.make?.has_cooldown).reduce((a, x) => a + (x.make.sale_value / (x.make.units_made || 1) - x.make.each) * x.need, 0))}.</div>` : ""}</td><td class="num up"><b>${money(r.sale_value * n - madeTotal)}</b></td><td></td></tr>` : ""}
         </tbody></table>
-        <p class="hint" style="margin:8px 0 0">${(r.product_listed ?? 0).toLocaleString()} already listed here; about ${r.sold_per_day == null ? "–" : r.sold_per_day.toFixed(1)} sell a day across the region. Prices are each house's 10th percentile, so a big order climbs past it.</p>`;
+        <p class="hint" style="margin:8px 0 0">${(r.product_listed ?? 0).toLocaleString()} already on the auction house; about ${r.sold_per_day == null ? "–" : r.sold_per_day.toFixed(1)} sell a day across the region. Prices are each house's 10th percentile, so a big order climbs past it.</p>`;
       cell.querySelector("#c-n").addEventListener("change", (ev) => {
         const v = Math.max(1, Math.min(1000, Math.floor(Number(ev.target.value) || 1)));
         craft.crafts = v; drawShopping(r);
@@ -1122,7 +1122,7 @@
         <span class="hint" style="margin:0">${esc(r.recipe_name)} · skill ${st.from}–${st.to} · ${st.crafts} expected for this step${r.units_made > 1 ? ` · makes ${Number(r.units_made.toFixed(1))} each` : ""}</span>
       </div>
       <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r).long}.</p>
-      <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">Listed here</th></tr></thead><tbody>
+      <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody>
       ${lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
         <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
         <td class="num ${x.buy_at === "Auction house" && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("")}
@@ -1254,13 +1254,13 @@
       };
       const steady = rows.filter(r => !r.is_long_shot), long = rows.filter(r => r.is_long_shot);
       const total = gold + [...steady, ...long].reduce((a, r) => a + (r.value ?? 0), 0);
-      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num">Each</th><th class="num">Value per run</th><th class="num">Listed here</th></tr></thead><tbody>
+      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num">Each</th><th class="num">Value per run</th><th class="num">On the AH</th></tr></thead><tbody>
         <tr><td colspan="4"><b>Gold</b> <span class="hint" style="margin:0">${bosses ? `from its ${d.boss_count ?? 0} bosses` : `from ${(d.mob_count ?? 0).toLocaleString()} mobs, ${d.boss_count ?? 0} of them bosses`}</span></td><td class="num"><b>${money(gold)}</b></td><td></td></tr>
         ${section("Steady loot", "seen at least once in 10 runs", steady)}
         ${section("Long shots", "rarer than once in 10 runs", long)}
         <tr><td colspan="4"><b>Per run</b></td><td class="num"><b>${money(total)}</b></td><td></td></tr>
         </tbody></table>
-        <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now, valued as if every unit sells; red marks a drop that would be a large share of what is listed here, where selling a run's worth would push the price down or take a while.</p>`;
+        <p class="hint" style="margin:8px 0 0">"1 in N": about one drop every N runs. Auction prices are the 10th percentile listed now, valued as if every unit sells; red marks a drop that would be a large share of what is on the auction house, where selling a run's worth would push the price down or take a while.</p>`;
     } catch (e) { cell.innerHTML = ""; showError("Dungeons", e); }
   }
 
