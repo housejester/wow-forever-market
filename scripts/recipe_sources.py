@@ -131,25 +131,24 @@ def sources(recipe_skill: pathlib.Path, wago_dir: pathlib.Path, dest: pathlib.Pa
         tmp.write_text(json.dumps(rows))
         con.execute(f"create table {t} as select * from read_json_auto('{tmp}', maximum_object_size=1000000000)")
         tmp.unlink()
+    # Every creature, and every item each sells, directly and through its vendor template.
+    con.execute("""create view creatures as
+      select cast(Entry as bigint) entry, Name name, cast(TrainerTemplateId as bigint) ttpl,
+             cast(VendorTemplateId as bigint) vtpl from creature_template""")
+    con.execute("""create view sells as
+      select cast(v.entry as bigint) npc, cast(v.item as bigint) item, cast(v.maxcount as integer) maxcount from npc_vendor v
+      union all
+      select c.entry, cast(v.item as bigint), cast(v.maxcount as integer)
+      from creatures c join npc_vendor_template v on cast(v.entry as bigint) = c.vtpl where c.vtpl > 0""")
     out = dest / "recipe_sources.parquet"
     con.execute(f"""
       copy (
-        with creatures as (
-          select cast(Entry as bigint) entry, Name name, cast(TrainerTemplateId as bigint) ttpl,
-                 cast(VendorTemplateId as bigint) vtpl from creature_template
-        ),
-        trains as (   -- every creature's trainer rows, direct and through its template
+        with trains as (   -- every creature's trainer rows, direct and through its template
           select cast(t.entry as bigint) npc, cast(t.spell as bigint) spell, cast(t.spellcost as bigint) fee,
                  cast(t.reqskillvalue as integer) req from npc_trainer t
           union all
           select c.entry, cast(t.spell as bigint), cast(t.spellcost as bigint), cast(t.reqskillvalue as integer)
           from creatures c join npc_trainer_template t on cast(t.entry as bigint) = c.ttpl where c.ttpl > 0
-        ),
-        sells as (
-          select cast(v.entry as bigint) npc, cast(v.item as bigint) item, cast(v.maxcount as integer) maxcount from npc_vendor v
-          union all
-          select c.entry, cast(v.item as bigint), cast(v.maxcount as integer)
-          from creatures c join npc_vendor_template v on cast(v.entry as bigint) = c.vtpl where c.vtpl > 0
         ),
         teaches as (  -- a trainer's spell is the recipe, or a spell that teaches it
           select tr.npc, coalesce(e.EffectTriggerSpell, tr.spell) as recipe_spell, tr.fee, tr.req
@@ -189,6 +188,29 @@ def sources(recipe_skill: pathlib.Path, wago_dir: pathlib.Path, dest: pathlib.Pa
     """)
     event_items(con, dest)
     rank_fees(con, dest)
+    vendor_items(con, dest, wago_dir)
+    return out
+
+
+def vendor_items(con, dest: pathlib.Path, wago_dir: pathlib.Path) -> pathlib.Path:
+    """Every item a vendor sells, at Forever's price for one unit (BuyPrice for a
+    VendorStackCount stack, from Forever's ItemSparse), and whether every vendor's stock of
+    it is limited. Nobody pays more on the auction house than a vendor asks for an item
+    vendors sell without limit, so the data app caps a selling price there. Only vendors
+    in CMaNGOS's Classic data: one that is new in Forever is not here."""
+    out = dest / "vendor_items.parquet"
+    con.execute(f"""
+      copy (
+        select v.item as item_id,
+               cast(min(cast(s.BuyPrice as double) / greatest(cast(s.VendorStackCount as integer), 1)) as double) as vendor_unit_price,
+               cast(count(distinct v.npc) as integer) as vendor_count,
+               bool_and(v.maxcount > 0) as limited
+        from sells v
+        join read_csv('{wago_dir / 'ItemSparse.csv'}', header=true) s on s.ID = v.item
+        where cast(s.BuyPrice as bigint) > 0
+        group by 1
+      ) to '{out}' (format parquet)
+    """)
     return out
 
 

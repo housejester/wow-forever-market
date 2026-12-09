@@ -24,8 +24,14 @@
 
 source: items is forever.table('history.items') extend {
   primary_key: item_id
+  #(doc) What vendors ask for the item, when any sells it (CMaNGOS's vendors, Forever's prices)
+  join_one: vendor is forever.table('vendor_items') on vendor.item_id = item_id
   dimension:
     vendor_gold is vendor_sell_price / 10000
+    #(doc) A vendor's price for one unit, gold, when a vendor sells it; null when none does
+    vendor_buy_gold is vendor.vendor_unit_price / 10000
+    #(doc) Some vendor sells it in unlimited stock, so nobody need pay more than vendor_buy_gold
+    vendor_unlimited is vendor.limited = false
 }
 
 source: houses is forever.table('houses') extend {
@@ -43,6 +49,7 @@ source: events is forever.table('events') extend {
 source: latest is forever.table('latest_market') extend {
   join_one: items with item_id
   join_one: houses with house_id
+  join_one: tsm_now is forever.table('tsm_latest') on tsm_now.item_id = item_id
 
   dimension:
     #(doc) "All rulesets" or a ruleset's name for the combined rows; null for a single house
@@ -142,9 +149,14 @@ source: latest is forever.table('latest_market') extend {
   #(doc) Each item's 10th-percentile price and units listed in each of a ruleset's three houses
   #(doc) now, for trades through the Blackwater (neutral) house: the only one both factions use.
   #(doc) Refine with where: houses.ruleset = 'Normal'; across rulesets the prices average.
+  #(doc) With the anchors a selling price is checked against: a vendor's price for it, and
+  #(doc) TradeSkillMaster's region-wide average sale price and market value, gold.
   view: trade_prices is {
     where: is_house
-    group_by: item_id, items.name, items.item_class, items.quality, items.vendor_gold
+    group_by: item_id, items.name, items.item_class, items.quality, items.vendor_gold,
+      items.vendor_buy_gold, items.vendor_unlimited
+      tsm_sale_gold is tsm_now.avg_sale_price / 10000
+      tsm_market_gold is tsm_now.market_value / 10000
     aggregate: alliance_p10, horde_p10, blackwater_p10, alliance_listed, horde_listed, blackwater_listed
     limit: 50000
   }

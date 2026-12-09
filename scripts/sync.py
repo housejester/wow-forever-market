@@ -239,7 +239,7 @@ def refresh_recipes(cred: Credible, region: str, out: pathlib.Path, force: bool 
     """)
     dungeons.dungeons(rdir, rdir / "wago")
     for name in ("recipes", "recipe_reagents", "vendor_reagents", "craft_lines", "event_items", "dungeon_mobs", "dungeon_drops",
-                 "profession_ranks"):
+                 "profession_ranks", "vendor_items"):
         replace(cred, name, rdir / f"{name}.parquet")
 
 

@@ -175,6 +175,8 @@
   .split .s-cut { background: var(--cut); } .split .s-mats { background: var(--down); } .split .s-profit { background: var(--up); }
   .split .s-mark { position: absolute; top: 0; bottom: 0; width: 2px; padding: 0; background: var(--ink); }
   .split-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .badge.conf-low { color: var(--down); border-color: var(--down); font-weight: 700; }
+  .badge.conf-medium { color: var(--cut); border-color: var(--cut); }
   .split-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
 </style>
 <script>{
@@ -274,6 +276,8 @@
       <div class="chips" id="x-rank" role="group" aria-label="Rank trades by">
         <button type="button" data-v="day" aria-pressed="true">Gold a day</button><button type="button" data-v="unit" aria-pressed="false">Profit each</button></div>
       <label title="A selling price more than half again over its usual price this week (a reset, or a few listings held high) may not hold">Sell prices <select id="x-basis"><option value="usual" selected>usual when they jump</option><option value="now">as listed now</option></select></label>
+      <label title="Deals whose selling price nothing backs: no sales in that house this week, far over what a vendor asks, or far over TradeSkillMaster's region-wide sale price"><input type="checkbox" id="x-risky"> Show risky deals</label>
+      <span class="hint" id="x-risky-n" style="margin:0"></span>
     </div>
     <div class="grid">
       <div class="card span-12">
@@ -336,6 +340,7 @@
       <label><input type="checkbox" id="c-cooldown"> Include cooldown recipes</label>
       <label title="Each reagent from whichever of this house and the Blackwater house is cheaper"><input type="checkbox" id="c-bw"> Buy reagents in Blackwater too</label>
       <label title="A selling price more than half again over its usual price this week (a reset, or a few listings held high) may not hold">Sell prices <select id="c-basis"><option value="usual" selected>usual when they jump</option><option value="now">as listed now</option></select></label>
+      <label title="Products whose selling price nothing backs: no sales in that house this week, far over what a vendor asks, or far over TradeSkillMaster's region-wide sale price"><input type="checkbox" id="c-risky"> Show risky deals</label>
       <label>Sell <select id="c-sellwhere"><option value="best" selected>where it pays most</option><option value="home">at home only</option></select></label>
       <label title="Then a product can also go to the other faction's house, handed over in Blackwater at the break-even price"><input type="checkbox" id="c-alt"> I have a character on the other side</label>
       <label>Rank by <span class="chips" id="c-rank">
@@ -801,11 +806,32 @@
   // and each house's week of stock (share of hours listed, units then, usual price). Loaded
   // once per ruleset per page load. rows: items listed in the ruleset now; byItem: every item.
   const rulesetMarkets = new Map();
+  // Each house's last week, per item: the share of hours it was listed, the units then, and its
+  // usual price: the median of its hourly 10th percentiles. A median, because one hour of a reset
+  // (the Horde house's apples at 39g for an hour on Dec 8) lifts an average enough that the next
+  // hour's spike no longer looks like one.
+  const weekQuery = (ruleset) => `{
+      where: houses.ruleset = '${ruleset}' and houses.faction != 'All' and snapshot_at > now - 7 days
+      group_by: item_id, faction is houses.faction, snapshot_at
+      aggregate: p10 is p10_gold.max(), units is quantity_at_snapshot.sum(), one is count(), hours_all is all(count(snapshot_at))
+    } -> {
+      group_by: item_id, faction, snapshot_at, p10, units, hours_all
+      calculate:
+        rn is row_number() { partition_by: item_id, faction; order_by: p10 asc }
+        n is sum_window(sum(one)) { partition_by: item_id, faction }
+    } -> {
+      group_by: item_id, faction
+      aggregate:
+        in_stock_share is n.max() / nullif(hours_all.max(), 0)
+        listed_when_in_stock is units.avg()
+        p10_week is p10.avg() { where: rn >= n / 2 and rn <= n / 2 + 1 }
+      limit: 100000
+    }`;
   function rulesetMarket(ruleset) {
     if (!rulesetMarkets.has(ruleset)) {
       const where = ` + { where: houses.ruleset = '${ruleset}' }`;
       rulesetMarkets.set(ruleset, Promise.all([run("latest", `trade_prices${where}`), run("sales", `faction_sales${where}`),
-        run("snapshots", `stock + { where: houses.ruleset = '${ruleset}' and houses.faction != 'All'; group_by: houses.faction; limit: 100000 }`)])
+        run("snapshots", weekQuery(ruleset))])
         .then(([prices, sold, stock]) => {
           const bySold = new Map(sold.map(r => [r.item_id, r])), byStock = new Map();
           for (const st of stock) {
@@ -861,6 +887,39 @@
     const jumped = now > 0 && usual > 0 && now > JUMP * usual;
     return { now, usual, jumped, price: jumped && priceBasis() === "usual" ? usual : now };
   }
+  // How far to trust a selling price: what backs it, or what argues against it.
+  //   Low: no sales seen in that house this week; over VENDOR_X times what a vendor asks, for an
+  //        item vendors sell without limit; over TSM_LOW times TradeSkillMaster's region-wide
+  //        average sale price.
+  //   Medium: over TSM_MEDIUM times that average; few listed there now (a price a couple of
+  //        listings set); few sales a day; or a jump taken at today's price.
+  // Low deals are left out unless "Show risky deals" is on; the others carry a badge saying why.
+  const RISK = { VENDOR_X: 4, TSM_LOW: 3, TSM_MEDIUM: 1.75, THIN: 5, NO_SALES: 0.1, FEW_SALES: 1 };
+  const HOUSE_NAMES = { alliance: "Alliance", horde: "Horde", blackwater: "Blackwater" };
+  function confidence(m, k, price, { sold, listed, jump } = {}) {
+    const why = [], where = HOUSE_NAMES[k] ?? k;
+    if (sold != null && sold < RISK.NO_SALES) why.push(["low", `no sales seen in ${where} in the last week`]);
+    else if (sold != null && sold < RISK.FEW_SALES) why.push(["medium", `under one sold a day in ${where}`]);
+    if (m?.vendor_unlimited && m.vendor_buy_gold > 0 && price > RISK.VENDOR_X * m.vendor_buy_gold)
+      why.push(["low", `${times(price / m.vendor_buy_gold)} what vendors ask for it, ${moneyText(m.vendor_buy_gold)}`]);
+    if (m?.tsm_sale_gold > 0) {
+      const x = price / m.tsm_sale_gold;
+      if (x > RISK.TSM_LOW) why.push(["low", `${times(x)} TradeSkillMaster's region-wide average sale price, ${moneyText(m.tsm_sale_gold)}`]);
+      else if (x > RISK.TSM_MEDIUM) why.push(["medium", `${times(x)} TradeSkillMaster's region-wide average sale price, ${moneyText(m.tsm_sale_gold)}`]);
+    }
+    if (listed != null && listed > 0 && listed < RISK.THIN) why.push(["medium", `only ${listed} listed in ${where} now`]);
+    if (jump?.jumped && jump.price === jump.now) why.push(["medium", `listed at a jump from its usual ${moneyText(jump.usual)}`]);
+    const level = why.some(w => w[0] === "low") ? "low" : why.length ? "medium" : "high";
+    return { level, why: why.map(w => w[1]) };
+  }
+  const times = (x) => `${x >= 100 ? Math.round(x).toLocaleString() : x >= 10 ? Math.round(x) : x.toFixed(1)}×`;
+  const showRisky = () => document.getElementById("x-risky").checked;
+  // A badge after a price: nothing when nothing argues against it.
+  const confBadge = (c) => !c || c.level === "high" ? ""
+    : `<span class="badge conf-${c.level}" title="${esc(c.why.join("; "))}">${c.level === "low" ? "risky" : "check"}</span>`;
+  const confNote = (c) => !c || c.level === "high" ? ""
+    : ` <b>${c.level === "low" ? "Risky" : "Worth a check"}:</b> ${esc(c.why.join("; "))}.`;
+
   // The flag under a price, and the sentence a detail adds.
   const jumpFlag = (j) => !j?.jumped ? "" : `<div class="hint down" style="margin:0">${priceBasis() === "usual" ? `listed at ${money(j.now)} now, a jump: its usual price` : `jumped: usually ${money(j.usual)}`}</div>`;
   const jumpNote = (j, house) => !j?.jumped ? "" : ` It's listed at ${money(j.now)} in ${house} right now, a jump from its usual ${money(j.usual)} this week: a reset, or a few listings held high, that may not hold. ${priceBasis() === "usual" ? "The sum uses the usual price." : "The sum uses today's price."}`;
@@ -930,6 +989,8 @@
     }
     const cls = document.getElementById("f-class").value;
     const rows = trade.rows.filter(r => !cls || r.item_class === cls);
+    let riskyHidden = 0;
+    const safe = (x) => showRisky() || x.conf.level !== "low" || (riskyHidden++, false);
     const keep = (x) => x.profit >= MIN_PROFIT && x.profit >= MIN_MARGIN * x.cost;
     const rank = (a, b) => trade.rank === "unit" ? b.profit - a.profit : (b.perDay - a.perDay) || (b.profit - a.profit);
     const sold = (v) => v == null || v < 0.05 ? "–" : v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1);
@@ -942,11 +1003,12 @@
         const plan = listingPlan({ vendorEach: r.vendor_gold, house: hk, listed: r[`${hk}_listed`], soldPerDay: perDaySold });
         const profit = price * 0.95 - cost - plan.lossEach;
         const units = Math.min(perDaySold, r.blackwater_listed);
-        return { kind: "a", key: `a:${r.item_id}`, r, cost, price, jump, profit, plan, perDaySold, units, perDay: profit * units };
-      }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
+        const conf = confidence(r, hk, price, { sold: perDaySold, listed: r[`${hk}_listed`], jump });
+        return { kind: "a", key: `a:${r.item_id}`, r, cost, price, jump, conf, profit, plan, perDaySold, units, perDay: profit * units };
+      }).filter(keep).filter(safe).sort(rank).slice(0, TRADE_ROWS);
     const ctx = { home, other, hk, ok };
     document.querySelector("#t-xa tbody").innerHTML = a.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
-        <td class="num">${money(x.price)}${jumpFlag(x.jump)}</td><td class="num up">${money(x.profit)}</td>
+        <td class="num">${money(x.price)}${confBadge(x.conf)}${jumpFlag(x.jump)}</td><td class="num up">${money(x.profit)}</td>
         <td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
         (trade.open === x.key ? `<tr class="shop"><td colspan="6">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
       || empty("Nothing reliably stocked in Blackwater costs less there than it sells for here, after the cut.", 6);
@@ -966,12 +1028,13 @@
         const price = Math.min(bw ?? Infinity, theirs ?? Infinity), profit = price * 0.85 - cost - plan.lossEach;
         const supply = usual ? (r.stock[hk].avg ?? 0) : r[`${hk}_listed`];
         const units = Math.min(demand, supply);
-        const jump = price === theirs ? thJ : bwJ;
-        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, usual, price, jump, profit, plan, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
-      }).filter(keep).sort(rank).slice(0, TRADE_ROWS);
+        const jump = price === theirs ? thJ : bwJ, sk = price === theirs ? ok : "blackwater";
+        const conf = confidence(r, sk, price, { sold: demand, listed: r[`${sk}_listed`], jump });
+        return { kind: "b", key: `b:${r.item_id}`, r, bw, theirs, cost, usual, price, jump, conf, profit, plan, perDaySold, demand, units, perDay: profit * units, capped: theirs != null && (bw == null || theirs < bw) };
+      }).filter(keep).filter(safe).sort(rank).slice(0, TRADE_ROWS);
     document.querySelector("#t-xb tbody").innerHTML = b.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
         <td class="num">${money(x.cost)}${x.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}</td>
-        <td class="num">${money(x.price)}${jumpFlag(x.jump)}</td>
+        <td class="num">${money(x.price)}${confBadge(x.conf)}${jumpFlag(x.jump)}</td>
         <td class="num up">${money(x.profit)}</td>
         <td class="num">${sold(x.demand)}</td>
         <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
@@ -993,19 +1056,22 @@
         const plan = listingPlan({ vendorEach: r.vendor_gold, house: to, listed: r[`${to}_listed`], soldPerDay: perDaySold });
         const profit = price * 0.95 - cost - fee - plan.lossEach;
         const units = Math.min(perDaySold, r[`${from}_listed`]);
-        c.push({ kind: "c", key, r, from, to, cost, price, jump, handoff, fee, profit, plan, perDaySold, units, perDay: profit * units });
+        const conf = confidence(r, to, price, { sold: perDaySold, listed: r[`${to}_listed`], jump });
+        c.push({ kind: "c", key, r, from, to, cost, price, jump, conf, handoff, fee, profit, plan, perDaySold, units, perDay: profit * units });
       }
     }
     const cKeep = (x) => x.profit >= MIN_PROFIT && x.profit >= MIN_MARGIN * (x.cost + x.fee);
-    const cTop = c.filter(cKeep).sort(rank).slice(0, TRADE_ROWS);
+    const cTop = c.filter(cKeep).filter(safe).sort(rank).slice(0, TRADE_ROWS);
     const side = (k) => k === hk ? home : other;
     document.querySelector("#t-xc tbody").innerHTML = cTop.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
         <td class="num">${money(x.cost)}<div class="hint" style="margin:0">in ${side(x.from)}</div></td>
-        <td class="num">${money(x.price)}<div class="hint" style="margin:0">in ${side(x.to)}</div>${jumpFlag(x.jump)}</td>
+        <td class="num">${money(x.price)}${confBadge(x.conf)}<div class="hint" style="margin:0">in ${side(x.to)}</div>${jumpFlag(x.jump)}</td>
         <td class="num up">${money(x.profit)}</td><td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
         (trade.open === x.key ? `<tr class="shop"><td colspan="6">${chainDetail(x, { ...ctx, side })}</td></tr>` : "")).join("")
       || empty("No gap between the two faction houses covers both cuts.", 6);
     trade.shown = new Map([...a, ...b, ...cTop].map(x => [x.key, x]));
+    document.getElementById("x-risky-n").textContent = riskyHidden && !showRisky()
+      ? `${riskyHidden.toLocaleString()} risky deal${riskyHidden === 1 ? "" : "s"} left out` : "";
   }
 
   // The same trade without the alt: selling to the other side means listing in Blackwater
@@ -1058,7 +1124,7 @@
               : `If someone else buys one first you get ${money(x.handoff * 0.85)} back, at least what you paid.`;
         return `At a Blackwater auctioneer (Booty Bay, Gadgetzan or Everlook), list them on the ${buyer} character at ${money(x.handoff)} each and buy them straight away on your ${seller} character. Blackwater keeps 15% of that price, ${money(x.fee)} each. ${why} Have both characters ready either way.`;
       })(),
-      `List them in the ${scope} ${seller} auction house at about ${money(x.price)} each. It has ${Number(r[`${x.to}_listed`]).toLocaleString()} listed now; ${perDay(r[`${x.to}_sold_per_day`])}.${jumpNote(x.jump, `the ${seller} house`)}`,
+      `List them in the ${scope} ${seller} auction house at about ${money(x.price)} each. It has ${Number(r[`${x.to}_listed`]).toLocaleString()} listed now; ${perDay(r[`${x.to}_sold_per_day`])}.${jumpNote(x.jump, `the ${seller} house`)}${confNote(x.conf)}`,
     ];
     return `<div class="controls" style="margin-bottom:8px">
         <label>Units <input type="number" class="x-n" data-key="${x.key}" min="1" max="10000" value="${n}"></label>
@@ -1094,7 +1160,7 @@
     const r = x.r, bwTowns = "Booty Bay, Gadgetzan or Everlook";
     const steps = x.kind === "a" ? [
       `At a Blackwater auctioneer (${bwTowns}), buy ${n.toLocaleString()} at up to ${money(x.cost)} each. Blackwater has ${Number(r.blackwater_listed).toLocaleString()} listed now, and had some listed in ${Math.round(100 * r.bw_in_stock)}% of the last week's hours${r.bw_listed_avg != null ? `, about ${Math.round(r.bw_listed_avg).toLocaleString()} at a time` : ""}.`,
-      `List them in the ${scope} ${home} auction house at about ${money(x.price)} each. It has ${Number(r[`${hk}_listed`]).toLocaleString()} listed now; ${perDay(r[`${hk}_sold_per_day`])}.${jumpNote(x.jump, `the ${home} house`)}`,
+      `List them in the ${scope} ${home} auction house at about ${money(x.price)} each. It has ${Number(r[`${hk}_listed`]).toLocaleString()} listed now; ${perDay(r[`${hk}_sold_per_day`])}.${jumpNote(x.jump, `the ${home} house`)}${confNote(x.conf)}`,
     ] : [
       (() => {
         const st = r.stock?.[hk];
@@ -1108,7 +1174,7 @@
         : x.capped
           ? `Blackwater asks ${money(x.bw)} (${Number(r.blackwater_listed).toLocaleString()} listed), but the ${other} house asks only ${money(x.theirs)}, so ${other} players buy from you only under that: list a little below it.`
           : `That is Blackwater's own price now (${Number(r.blackwater_listed).toLocaleString()} listed)${x.theirs != null ? `, under the ${other} house's ${money(x.theirs)}` : ""}.`),
-      `Who buys it: in Blackwater, ${perDay(r.blackwater_sold_per_day)}${bwTransfers(r)}; in the ${other} house, ${perDay(r[`${ok}_sold_per_day`])}.${jumpNote(x.jump, x.jump === undefined ? "" : (x.price === x.theirs ? `the ${other} house` : "Blackwater"))}`,
+      `Who buys it: in Blackwater, ${perDay(r.blackwater_sold_per_day)}${bwTransfers(r)}; in the ${other} house, ${perDay(r[`${ok}_sold_per_day`])}.${jumpNote(x.jump, x.jump === undefined ? "" : (x.price === x.theirs ? `the ${other} house` : "Blackwater"))}${confNote(x.conf)}`,
     ];
     return `<div class="controls" style="margin-bottom:8px">
         <label>Units <input type="number" class="x-n" data-key="${x.key}" min="1" max="10000" value="${n}"></label>
@@ -1279,6 +1345,8 @@
       }
     }
     for (const v of out) {
+      const vk = v.where === "home" ? hk : v.where === "blackwater" ? (v.capped ? (hk === "horde" ? "alliance" : "horde") : "blackwater") : String(v.house).toLowerCase();
+      v.conf = hasMarket ? confidence(m, vk, v.price, { sold: v.sold, listed: v.listed || null, jump: v.jump }) : null;
       v.plan = listingPlan({ vendorEach: (r.vendor_value ?? 0) / units, house: v.where === "blackwater" ? "blackwater" : v.where === "alt" ? "faction" : hk,
         listed: v.listed, soldPerDay: hasMarket ? v.sold : null, units });
       v.value = (v.price * (1 - v.cut) - v.fee - v.plan.lossEach) * units;   // one craft's product, before reagents
@@ -1287,14 +1355,16 @@
   }
   function adoptVenue(r, market = craft.market) {
     const vs = venues(r, market?.get(r.product_item_id), !!market);
-    const usable = vs.filter(v => !v.needsAlt || craftAlt());
+    const usable = vs.filter(v => (!v.needsAlt || craftAlt()) && (showRisky() || v.conf?.level !== "low"));
     const pick = sellWhere() === "home" ? usable.find(v => v.where === "home") : usable.reduce((a, v) => (!a || v.value > a.value ? v : a), null);
-    if (!pick) return { ...r, sale_value: null };
+    if (!pick) return { ...r, sale_value: null, risky: vs.some(v => (!v.needsAlt || craftAlt()) && v.conf?.level === "low") };
     return { ...r, venues: vs, venue: pick, sale_value: pick.value, product_price: pick.price, product_listed: pick.listed,
       sold_per_day_tsm: r.sold_per_day, sold_per_day: pick.sold ?? null };
   }
   function setCraftRows() {
-    craft.rows = craft.raw.map(adoptCraft).filter(r => r.unpriced_reagents === 0).map(r => adoptVenue(r)).filter(r => r.sale_value != null);
+    const all = craft.raw.map(adoptCraft).filter(r => r.unpriced_reagents === 0).map(r => adoptVenue(r));
+    craft.rows = all.filter(r => r.sale_value != null);
+    craft.riskyHidden = all.filter(r => r.sale_value == null && r.risky).length;
   }
   const venueName = (v) => v.where === "home" ? v.house : v.where === "blackwater" ? "Blackwater" : v.house;
   const vendorFactor = () => (1 - Number(document.getElementById("c-barter").value)) * (1 - Number(document.getElementById("c-rep").value));
@@ -1351,6 +1421,17 @@
       if (loaded.factions) drawTrades();
       setCraftRows(); if (loaded.crafting) drawCrafts();
       if (loaded.leveling && level.rawRecipes) { setLevelRecipes(); drawRoute(); }
+    });
+  }
+  // Risky deals: one setting, on Cross-faction and on Earn.
+  {
+    const boxes = ["x-risky", "c-risky"].map(id => document.getElementById(id));
+    for (const el of boxes) el.checked = store.get("risky", "no") === "yes";
+    for (const el of boxes) el.addEventListener("change", () => {
+      for (const o of boxes) o.checked = el.checked;
+      store.set("risky", el.checked ? "yes" : "no");
+      if (loaded.factions) drawTrades();
+      setCraftRows(); if (loaded.crafting) drawCrafts();
     });
   }
   // Where to sell and the alt: one setting each, shown on Earn and on Level.
@@ -1446,13 +1527,14 @@
         <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}${r.units_made > 1 ? `<div class="hint" style="margin:0">${Number(r.units_made.toFixed(1))} × ${money(r.product_price)}</div>` : ""}${
           r.venue?.where === "blackwater" ? '<div class="hint" style="margin:0">in Blackwater</div>'
           : r.venue?.where === "alt" ? `<div class="hint" style="margin:0">in ${esc(r.venue.house)}, via your alt</div>`
-          : r.venue?.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}${jumpFlag(r.venue?.jump)}</td>
+          : r.venue?.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}${confBadge(r.venue?.conf)}${jumpFlag(r.venue?.jump)}</td>
         <td class="num ${r.profit >= 0 ? "up" : "down"}">${r.profit >= 0 ? "" : "−"}${money(Math.abs(r.profit))}${r.has_cooldown ? `<div class="hint" style="margin:0">per cooldown · ${money(r.profit * 24 / r.cooldown_hours)} a day</div>` : ""}</td><td class="num">${pct(r.ret)}</td>
         <td class="num">${r.sold_per_day == null || r.sold_per_day < 0.05 ? "–" : r.sold_per_day.toFixed(r.sold_per_day < 10 ? 1 : 0)}</td>
         <td class="num">${(r.product_listed ?? 0).toLocaleString()}</td></tr>` +
         (open ? `<tr class="shop"><td colspan="${cols}" id="shop-${esc(k)}"><p class="hint">Loading the shopping list…</p></td></tr>` : "");
     }).join("") || `<tr><td colspan="${cols}" class="empty">${q ? `No recipe here makes "${esc(q)}" with every reagent priced.` : "No profitable crafts with these filters."}</td></tr>`;
-    document.getElementById("c-more").textContent = rows.length > 100 ? `Showing the top 100 of ${rows.length.toLocaleString()}.` : "";
+    document.getElementById("c-more").textContent = (rows.length > 100 ? `Showing the top 100 of ${rows.length.toLocaleString()}.` : "")
+      + (craft.riskyHidden && !showRisky() ? ` ${craft.riskyHidden.toLocaleString()} recipe${craft.riskyHidden === 1 ? "" : "s"} left out: they only sell at risky prices.` : "");
     if (craft.open) {
       const r = rows.find(x => `${x.recipe_id}:${x.house_id}` === craft.open);
       if (r) drawShopping(r); else craft.open = null;
