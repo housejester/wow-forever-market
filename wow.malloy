@@ -590,6 +590,21 @@ source: craft is forever.table('craft_lines') extend {
     order_by: quantity desc
   }
 
+  #(doc) Where each reagent goes: for each house and reagent, the recipes that use it, nested, with
+  #(doc) how many each takes and what one costs there (a vendor's price when no dearer than the
+  #(doc) auction house's 10th percentile), gold. With opportunities it values a crafted item at its
+  #(doc) best use: sold, or made into something worth more (Refined Deeprock Salt into Cured Rugged
+  #(doc) Hide). Refine with where: houses.ruleset = 'Normal' and houses.faction = 'Horde'.
+  view: uses is {
+    group_by: house_id, reagent_item_id, reagent_name
+    nest: used_in is {
+      group_by: recipe_id, quantity
+        unit_price is pick vendor_unit / 10000 when buy_from_vendor else ah_unit / 10000
+        from_vendor is buy_from_vendor
+    }
+    limit: 100000
+  }
+
   #(doc) Every recipe of a profession in one house with its thresholds, how it is learned and
   #(doc) what one craft costs, for planning the cheapest route up a profession. Includes recipes
   #(doc) that make no item (enchants) and products with no auction house price. Refine with
