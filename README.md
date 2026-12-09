@@ -259,6 +259,12 @@ day,kind,title,url,items
   so. Empty for an event about the whole market, which marks every item's chart; one with items marks
   only theirs, and a riser or faller among them shows the event under its name for a week.
 
+To find them, `python scripts/blue_posts.py --since 2026-12-01` prints Blizzard's own posts in the WoW: Forever
+forum boards since a date (Community Manager and Blizzard News accounts; MVPs and the Community Council are
+players and left out), each with its link and the lines that name items, professions or the economy marked.
+Most are the running "WoW: Forever Hotfixes" thread. Check a candidate against the market (does its price or
+listing count move from that day?) before adding it.
+
 ## World events
 
 The Events tab lists what is on and what is coming in the
