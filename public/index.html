@@ -1611,6 +1611,41 @@
   }
 
   const shoppingCache = new Map();
+  // Worth making while: the most its priciest auction house reagent can cost before the craft
+  // stops paying where it sells (after cuts, any handoff and expected deposit losses).
+  function breakEvenNote(r, lines, n) {
+    const ah = lines.filter(x => onAh(x) && x.quantity > 0 && x.unit > 0);
+    if (!ah.length || r.sale_value == null) return "";
+    const key = ah.reduce((a, x) => (x.unit * x.quantity > a.unit * a.quantity ? x : a));
+    const others = lines.reduce((s, x) => s + x.unit * x.quantity, 0) - key.unit * key.quantity;
+    const most = (r.sale_value - others) / key.quantity;
+    return `<p class="hint" style="margin:0 0 8px">${most > 0
+      ? `Worth making while ${itemLink({ item_id: key.reagent_item_id, name: key.reagent_name })} costs under <b>${money(most)}</b> each (${money(key.unit)} now${key.unit < most ? `, ${money(most - key.unit)} under` : `, ${money(key.unit - most)} over`}), selling where it pays most.`
+      : `No price of ${itemLink({ item_id: key.reagent_item_id, name: key.reagent_name })} makes this pay where it sells.`}</p>`;
+  }
+  // Off the auction house, in your own faction: a product sold in trade chat, and a cooldown
+  // sold with the buyer's reagents. Each a range: the top is what the buyer would otherwise pay
+  // on the auction house, the bottom what the auction house would leave you; between them is the
+  // cut and deposit risk you both skip.
+  function offAuctionNote(r, lines) {
+    const home = (r.venues ?? []).find(v => v.where === "home");
+    if (!home || !(home.price > 0)) return "";
+    const keep = 1 - home.cut, loss = home.plan?.lossEach ?? 0;
+    const shaky = home.conf?.level === "low" ? ` <span class="down">Nothing backs that price: ${esc(home.conf.why.join("; "))}.</span>` : "";
+    const out = [];
+    const floor = home.price * keep - loss;
+    if (home.price - floor >= 0.5) {
+      out.push(`<b>In trade chat</b>, a buyer in your faction pays at most what your house asks, ${money(home.price)} each. The auction house would leave you ${money(floor)} after its ${Math.round(home.cut * 100)}% cut${loss >= 0.0001 ? " and expected deposit losses" : ""}, so ask up to <b>${money(home.price)}</b> and take no less than <b>${money(floor)}</b>; below that, list it.${shaky}`);
+    }
+    if (r.has_cooldown) {
+      const units = r.units_made || 1, mats = lines.reduce((s, x) => s + x.unit * x.quantity, 0);
+      const product = home.price * units;
+      const low = Math.max(0, product * keep - loss * units - mats), high = Math.max(0, product - mats * 0.95);
+      out.push(`<b>Selling the cooldown</b> ("${esc(r.recipe_name)}, your mats"): the buyer hands over the reagents (${money(mats)} at today's prices) and pays a fee. They would otherwise buy ${units > 1 ? `the ${units.toLocaleString()}` : "it"} for ${money(product)} and sell their reagents for about ${money(mats * 0.95)}, so a fee up to <b>${money(high)}</b> saves them gold; making and listing it yourself would clear ${money(Math.max(0, low))}, so take no less than <b>${money(low)}</b>.${low > high ? " Here the auction house pays you more than any buyer would." : ""}${shaky}`);
+    }
+    return out.length ? `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:12px 0 4px">Selling it yourself</h3>` +
+      out.map(s => `<p class="hint" style="margin:0 0 6px">${s}</p>`).join("") : "";
+  }
   async function drawShopping(r) {
     const k = `${r.recipe_id}:${r.house_id}`;
     const cell = document.getElementById(`shop-${k}`);
@@ -1640,6 +1675,7 @@
           <span class="hint" style="margin:0">${esc(r.recipe_name)} · ${esc(r.house_name)}${r.units_made > 1 ? ` · makes ${Number(r.units_made.toFixed(1))} each` : ""}</span>
         </div>
         <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r, true).long}. Not counted in the profit.</p>
+        ${breakEvenNote(r, lines, n)}
         ${r.has_cooldown ? `<p class="hint" style="margin:0 0 8px">Cooldown: ${cooldownText(r.cooldown_hours)}${r.cooldown_group !== r.recipe_name ? `, shared with every recipe in ${esc(r.cooldown_group)}: making any one starts it for all` : ""}. The profit shown is for one craft, so per cooldown: about ${money(r.profit * 24 / r.cooldown_hours)} a day if you make it every time it is ready${r.cooldown_hours < 12 ? " (and are there to)" : ""}.</p>` : ""}
         ${(() => {
           // Where the sale price goes; when the costs pass the sale, the bar spans the costs and a mark shows the sale.
@@ -1690,6 +1726,7 @@
               <td class="num">${v.sold == null || v.sold < 0.05 ? "–" : v.sold.toFixed(v.sold < 10 ? 1 : 0)}</td><td class="num">${Number(v.listed ?? 0).toLocaleString()}</td></tr>`;
           }).join("")}
         </tbody></table></div>` : ""}
+        ${offAuctionNote(r, lines)}
         <p class="hint" style="margin:8px 0 0">${(r.product_listed ?? 0).toLocaleString()} listed now where it sells; ${r.sold_per_day == null || r.sold_per_day < 0.05 ? "no sales seen there in the last week" : `about ${r.sold_per_day.toFixed(1)} sold a day there`} (our estimates from the hourly snapshots)${r.sold_per_day_tsm != null ? `; TradeSkillMaster sees about ${r.sold_per_day_tsm.toFixed(1)} a day across the whole region` : ""}. ${r.venue?.plan ? ` ${depositNote(r.venue.plan, r.units_made * n, r.venue.where === "blackwater" ? "Blackwater" : `the ${esc(venueName(r.venue))} house`)}` : ""} Prices are each house's 10th percentile, so a big order climbs past it.</p>`;
       cell.querySelector("#c-n").addEventListener("change", (ev) => {
         const v = Math.max(1, Math.min(1000, Math.floor(Number(ev.target.value) || 1)));
