@@ -177,6 +177,8 @@
   .split-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
   .badge.conf-low { color: var(--down); border-color: var(--down); font-weight: 700; }
   .badge.conf-medium { color: var(--cut); border-color: var(--cut); }
+  table.movers td:first-child { white-space: normal; overflow-wrap: anywhere; }
+  table.movers td.num { white-space: nowrap; }
   .split-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
 </style>
 <script>{
@@ -245,17 +247,18 @@
       <div class="card span-6">
         <h2>Biggest risers, 7 days</h2>
         <p class="hint" id="m-hint"></p>
-        <table id="t-risers"><thead><tr><th>Item</th><th class="num">Now</th><th class="num">7 days ago</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
+        <table id="t-risers" class="movers"><thead><tr><th>Item</th><th class="num">7 days ago</th><th class="num">Now</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
       </div>
       <div class="card span-6">
         <h2>Biggest fallers, 7 days</h2>
         <p class="hint">Same measure, falling.</p>
-        <table id="t-fallers"><thead><tr><th>Item</th><th class="num">Now</th><th class="num">7 days ago</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
+        <table id="t-fallers" class="movers"><thead><tr><th>Item</th><th class="num">7 days ago</th><th class="num">Now</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
       </div>
 
       <div class="card span-12">
         <h2>Most sold</h2>
-        <p class="hint">Sales per day across every ruleset, from TradeSkillMaster users' sales records.</p>
+        <div class="controls" style="margin-bottom:6px"><p class="hint" style="margin:0">Sales per day across every ruleset, from TradeSkillMaster users' sales records.</p>
+          <label title="Hunters' arrows and shot sell by the thousand and would fill the list"><input type="checkbox" id="m-ammo"> Include ammunition</label></div>
         <div class="scroll"><table id="t-sellers"><thead><tr><th>Item</th><th>Class</th><th class="num">Sold / day</th><th class="num">Avg sale price</th><th class="num">Market value</th><th class="num">Sale rate</th><th class="num">Traded / day</th></tr></thead><tbody></tbody></table></div>
       </div>
     </div>
@@ -531,12 +534,13 @@
   // ---- risers and fallers: by percentage or by gold per item ------------
   const movers = { rank: "pct", pct: null, gold: null };
   const signedMoney = (v) => v == null ? "–" : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : "−"}${money(Math.abs(v))}</span>`;
+  const weekAgoDay = () => new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10);
   function drawMovers() {
     const set = movers[movers.rank];
     if (!set) return;
     const change = (r) => movers.rank === "gold" ? signedMoney(r.change_7d_gold) : signedPct(r.change_7d);
     const rows = (list) => list.slice(0, 12).map(r => `
-      <tr><td>${itemLink(r)}</td><td class="num">${money(r.price_now)}</td><td class="num">${money(r.price_7d_ago)}</td>
+      <tr><td>${itemLink(r)}${eventNote(r.name, weekAgoDay())}</td><td class="num">${money(r.price_7d_ago)}</td><td class="num">${money(r.price_now)}</td>
       <td class="num">${change(r)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">${scope === "All rulesets" ? "Needs 7 days of history." : "Per-ruleset history began Nov 30, 2026; movers appear from Dec 7."}</td></tr>`;
     document.querySelector("#t-risers tbody").innerHTML = rows(set.risers);
     document.querySelector("#t-fallers tbody").innerHTML = rows(set.fallers);
@@ -565,7 +569,7 @@
       const [catalogRows, classRows, sales, trend, risers, fallers, sellers] = await Promise.all([
         run("latest", scoped("catalog")), run("latest", scoped("class_overview")), run("tsm", "class_sales"),
         run("snapshots", scoped("class_trend")), run("snapshots", scoped("risers")), run("snapshots", scoped("fallers")),
-        run("tsm", "top_sellers + { limit: 25 }"),
+        run("tsm", sellersQuery()),
       ]);
       movers.gold = null;
       if (movers.rank === "gold") {
@@ -582,12 +586,22 @@
         <td class="num">${bigGold(r.gold_listed)}</td><td class="num">${bigGold(traded[r.item_class])}</td></tr>`).join("");
       movers.pct = { risers, fallers };
       drawMovers();
+      drawSellers(sellers);
+      drawClassTrend(trend, classRows.slice(0, 6).map(r => r.item_class));
+    } catch (e) { showError("Market", e); }
+  }
+  // Most sold, ammunition left out unless asked for.
+  const sellersQuery = () => `top_sellers + { ${document.getElementById("m-ammo").checked ? "" : "where: items.item_class is null or items.item_class != 'Projectile'; "}limit: 25 }`;
+  try { document.getElementById("m-ammo").checked = localStorage.getItem("ammo") === "yes"; } catch { /* private window */ }
+  document.getElementById("m-ammo").addEventListener("change", async (ev) => {
+    try { localStorage.setItem("ammo", ev.target.checked ? "yes" : "no"); } catch { /* private window */ }
+    try { drawSellers(await run("tsm", sellersQuery())); } catch (e) { showError("Market", e); }
+  });
+  function drawSellers(sellers) {
       document.querySelector("#t-sellers tbody").innerHTML = sellers.map(r => `
         <tr><td>${itemLink(r)}</td><td>${esc(r.item_class ?? "")}</td><td class="num">${Math.round(r.daily_sales).toLocaleString()}</td>
         <td class="num">${money(r.sale_price)}</td><td class="num">${money(r.market_price)}</td><td class="num">${pct(r.avg_sale_rate)}</td>
         <td class="num">${bigGold(r.gold_traded)}</td></tr>`).join("");
-      drawClassTrend(trend, classRows.slice(0, 6).map(r => r.item_class));
-    } catch (e) { showError("Market", e); }
   }
 
   function drawClassTrend(rows, classes) {
@@ -645,6 +659,7 @@
         run("items", `{ where: item_id = ${id}; select: item_id, name, quality, item_class, item_subclass, item_level, required_level, vendor_gold }`),
       ]);
       const it = info[0] ?? { item_id: id, name: `Item ${id}` };
+      currentItemName = it.name;
       const last = hist.at(-1), weekAgo = hist.length >= 8 ? hist.at(-8) : null;
       const t = tsmRows.at(-1);
       detail.innerHTML = `
@@ -701,12 +716,26 @@
     } catch (e) { detail.innerHTML = ""; showError("Item", e); }
   }
 
+  // An event about some items (its items: names separated by ';', a trailing * matching the
+  // start of a name) or, with none, about the whole market.
+  function eventFor(ev, name) {
+    if (!ev.items) return true;
+    const n = String(name ?? "").toLowerCase();
+    return String(ev.items).split(";").map(s => s.trim().toLowerCase()).filter(Boolean)
+      .some(p => p.endsWith("*") ? n.startsWith(p.slice(0, -1)) : n === p);
+  }
+  // The events about this item (not the whole market) since a date, for a note beside it.
+  const itemEvents = (name, since) => events.filter(ev => ev.items && String(ev.event_date).slice(0, 10) >= since && eventFor(ev, name));
+  const eventNote = (name, since) => itemEvents(name, since).map(ev => `<div class="hint" style="margin:0">${esc(new Date(`${String(ev.event_date).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}: ${
+      ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener">${esc(ev.title)}</a>` : esc(ev.title)}</div>`).join("");
+  let currentItemName = null;
   const eventLines = {
     id: "eventLines",
     afterDatasetsDraw(chart) {
       const { ctx, chartArea, scales } = chart;
       const labels = chart.data.labels;
       for (const ev of events) {
+        if (!eventFor(ev, currentItemName)) continue;
         const i = labels.indexOf(String(ev.event_date).slice(0, 10));
         if (i < 0) continue;
         const x = scales.x.getPixelForValue(i);
@@ -1280,11 +1309,11 @@
       const out = rows.filter(r => r.price_now != null || r.listed_now != null).filter(r => {
         const k = `${r.item_id}:${r.via_name ?? ""}`; if (seen.has(k)) return false; seen.add(k); return true;
       });
-      box.innerHTML = `<div class="scroll"><table><thead><tr><th>Item</th><th>Why</th><th class="num">Asked for</th><th class="num">Price now</th><th class="num">7 days ago</th><th class="num">Change</th><th class="num">Listed</th></tr></thead><tbody>
+      box.innerHTML = `<div class="scroll"><table><thead><tr><th>Item</th><th>Why</th><th class="num">Asked for</th><th class="num">7 days ago</th><th class="num">Price now</th><th class="num">Change</th><th class="num">Listed</th></tr></thead><tbody>
         ${out.map(r => { const m = byId.get(r.item_id) ?? {}; return `<tr>
           <td>${itemLink({ item_id: r.item_id, name: r.name, quality: r.quality })}</td>
           <td>${r.role === "turn-in" ? `turn in: ${esc(r.quest)}` : `crafts ${esc(r.via_name)} (${esc(r.quest)})`}</td>
-          <td class="num">${r.qty}</td><td class="num">${money(r.price_now)}</td><td class="num">${money(m.price_7d_ago)}</td>
+          <td class="num">${r.qty}</td><td class="num">${money(m.price_7d_ago)}</td><td class="num">${money(r.price_now)}</td>
           <td class="num">${m.change_7d == null ? "–" : signedPct(m.change_7d)}</td><td class="num">${r.listed_now == null ? "–" : Number(r.listed_now).toLocaleString()}</td></tr>`; }).join("")}
         </tbody></table></div>
         <p class="hint" style="margin:8px 0 0">From Classic Era's quests (CMaNGOS classic-db): Forever may have changed some. Items not on the auction house are left out.</p>`;

@@ -38,10 +38,13 @@ source: houses is forever.table('houses') extend {
   primary_key: house_id
 }
 
+#(doc) Dated events that move prices (launches, raids opening, patch notes), from events.csv.
+#(doc) items: which items it explains, as names separated by ';', a trailing * matching any name
+#(doc) that starts so ("Craftsman's Writ*"); empty for an event about the whole market.
 source: events is forever.table('events') extend {
   #(doc) Event markers for charts, newest first
   view: timeline is {
-    group_by: event_date, kind, title, url
+    group_by: event_date, kind, title, url, items
     order_by: event_date desc
   }
 }

@@ -314,8 +314,8 @@ def run_daily(cred: Credible, region: str, at, out: pathlib.Path) -> None:
         append(cred, "history.tsm_realm", realm_file)
     con = duckdb.connect()
     con.execute(f"copy (select * from read_csv('{REPO / 'houses.csv'}', header=true)) to '{out / 'houses.parquet'}' (format parquet)")
-    con.execute(f"""copy (select cast(day as date) as event_date, kind, title, url
-                         from read_csv_auto('{REPO / 'events.csv'}', header=true)) to '{out / 'events.parquet'}' (format parquet)""")
+    con.execute(f"""copy (select cast(day as date) as event_date, kind, title, url, cast(items as varchar) as items
+                         from read_csv_auto('{REPO / 'events.csv'}', header=true, all_varchar=true)) to '{out / 'events.parquet'}' (format parquet)""")
     replace(cred, "houses", out / "houses.parquet")
     replace(cred, "events", out / "events.parquet")
     refresh_recipes(cred, region, out)

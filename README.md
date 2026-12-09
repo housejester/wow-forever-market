@@ -9,7 +9,7 @@ cheapest route to level a profession at today's prices.
 ```
 wow.malloy                  the model: latest snapshot, hourly history, items, TSM values, events
 public/index.html           the data app (Publisher.query against wow.malloy)
-events.csv                  launches and raid openings, drawn as markers on charts
+events.csv                  launches, raid openings and patch notes, drawn as markers on charts
 houses.csv                  each auction house's faction and ruleset, and the combined scopes
 vendor_reagents.csv         reagents a vendor sells (thread, dye, vials, flux, spices), by name
 scripts/sync.py             one hourly run: snapshot every house, append it to the database
@@ -240,6 +240,24 @@ loses p/(1-p) deposits on average. The listing length with the smallest expected
 used (24 hours unless a shorter one loses at least a tenth less), and that expected loss
 comes off profit, gold a day and the where-to-sell choice (on Earn, Level and Cross-faction). With no sales seen there is no estimate: the deposit at risk is
 shown, not counted. An alt's handoff in Blackwater sells at once, so its deposit comes back.
+
+## Market events and patch notes
+
+`events.csv` holds the dated things that move prices: a launch, a raid opening, patch notes. Add a line
+when one happens; the daily sync loads the file into the `events` table, so it shows the next day (or
+load it by hand, as `sync.py` does).
+
+```
+day,kind,title,url,items
+2026-12-08,patch,"Patch notes: Craftsman's Writs give far more reputation, and are no longer daily",,Craftsman's Writ*
+```
+
+- `kind`: launch, raid, patch, or another word.
+- `title`: what changed, in a line. Quote it when it has a comma.
+- `url`: the announcement, when there is one.
+- `items`: the items it explains, names separated by `;`, a trailing `*` matching every name that starts
+  so. Empty for an event about the whole market, which marks every item's chart; one with items marks
+  only theirs, and a riser or faller among them shows the event under its name for a week.
 
 ## World events
 
