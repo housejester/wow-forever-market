@@ -178,6 +178,10 @@
   .badge.conf-low { color: var(--down); border-color: var(--down); font-weight: 700; }
   .badge.conf-medium { color: var(--cut); border-color: var(--cut); }
   table.movers td:first-child { white-space: normal; overflow-wrap: anywhere; }
+  /* An event behind a price move, like a blue post: its text in the tooltip */
+  .evt { display: inline-block; width: 15px; height: 15px; line-height: 15px; border-radius: 50%; text-align: center;
+         font-size: 11px; font-weight: 700; color: #fff; background: var(--q-rare); text-decoration: none; cursor: help;
+         vertical-align: 1px; margin-left: 2px; }
   table.movers td.num { white-space: nowrap; }
   .split-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
 </style>
@@ -726,24 +730,39 @@
   }
   // The events about this item (not the whole market) since a date, for a note beside it.
   const itemEvents = (name, since) => events.filter(ev => ev.items && String(ev.event_date).slice(0, 10) >= since && eventFor(ev, name));
-  const eventNote = (name, since) => itemEvents(name, since).map(ev => `<div class="hint" style="margin:0">${esc(new Date(`${String(ev.event_date).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}: ${
-      ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener">${esc(ev.title)}</a>` : esc(ev.title)}</div>`).join("");
+  const eventNote = (name, since) => {
+    const evs = itemEvents(name, since);
+    if (!evs.length) return "";
+    const text = evs.map(ev => `${new Date(`${String(ev.event_date).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${ev.title}`).join("\n");
+    const url = evs.find(ev => ev.url)?.url;
+    return url ? ` <a class="evt" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(text)}" aria-label="${esc(text)}">!</a>`
+      : ` <span class="evt" title="${esc(text)}" aria-label="${esc(text)}" tabindex="0">!</span>`;
+  };
   let currentItemName = null;
   const eventLines = {
     id: "eventLines",
     afterDatasetsDraw(chart) {
       const { ctx, chartArea, scales } = chart;
       const labels = chart.data.labels;
-      for (const ev of events) {
-        if (!eventFor(ev, currentItemName)) continue;
-        const i = labels.indexOf(String(ev.event_date).slice(0, 10));
-        if (i < 0) continue;
-        const x = scales.x.getPixelForValue(i);
-        ctx.save(); ctx.strokeStyle = css("--muted"); ctx.setLineDash([4, 4]);
+      // Each event's line, and its label beside it in the first row where it overlaps no other,
+      // shortened to fit a third of the chart and flipped left of its line near the right edge.
+      ctx.save(); ctx.font = "11px system-ui";
+      const maxW = Math.max(60, Math.min(200, chartArea.width / 3)), placed = [];
+      const fit = (s) => { if (ctx.measureText(s).width <= maxW) return s; while (s.length > 1 && ctx.measureText(`${s}…`).width > maxW) s = s.slice(0, -1); return `${s}…`; };
+      const shown = events.filter(ev => eventFor(ev, currentItemName))
+        .map(ev => ({ ev, i: labels.indexOf(String(ev.event_date).slice(0, 10)) })).filter(e => e.i >= 0)
+        .map(e => ({ ...e, x: scales.x.getPixelForValue(e.i) })).sort((a, b) => a.x - b.x);
+      for (const { ev, x } of shown) {
+        ctx.strokeStyle = css("--muted"); ctx.setLineDash([4, 4]);
         ctx.beginPath(); ctx.moveTo(x, chartArea.top); ctx.lineTo(x, chartArea.bottom); ctx.stroke();
-        ctx.fillStyle = css("--muted"); ctx.font = "11px system-ui"; ctx.fillText(ev.title, x + 4, chartArea.top + 12);
-        ctx.restore();
+        const text = fit(ev.title), w = ctx.measureText(text).width;
+        const x0 = x + 4 + w > chartArea.right ? x - 4 - w : x + 4;
+        let row = 0;
+        while (placed.some(p => p.row === row && x0 < p.x1 + 6 && x0 + w > p.x0 - 6)) row++;
+        placed.push({ x0, x1: x0 + w, row });
+        ctx.fillStyle = css("--muted"); ctx.fillText(text, x0, chartArea.top + 12 + row * 13);
       }
+      ctx.restore();
     },
   };
 
