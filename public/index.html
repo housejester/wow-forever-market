@@ -244,7 +244,7 @@
       </div>
       <div class="card span-6">
         <h2>Biggest risers, 7 days</h2>
-        <p class="hint" id="m-hint">Median price over the last 24 hours against the same 24 hours a week before, as a percentage, items with 20+ listed.</p>
+        <p class="hint" id="m-hint"></p>
         <table id="t-risers"><thead><tr><th>Item</th><th class="num">Now</th><th class="num">7 days ago</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
       </div>
       <div class="card span-6">
@@ -381,6 +381,7 @@
       <label title="When what you make goes to the auction house">Sell <select id="l-sellwhere"><option value="best" selected>where it pays most</option><option value="home">at home only</option></select></label>
       <label title="Then a product can also go to the other faction's house, handed over in Blackwater at the break-even price"><input type="checkbox" id="l-alt"> I have a character on the other side</label>
       <label>Other patterns <select id="l-other"><option value="ah" selected>If on the auction house here</option><option value="any">Any (drops, quests, unknown)</option><option value="none">None</option></select></label>
+      <label title="Auction house prices that nothing backs: no sales in that house this week, far over what a vendor asks, or far over TradeSkillMaster's region-wide sale price. Off, such a product counts at its vendor price."><input type="checkbox" id="l-risky"> Show risky prices</label>
     </div>
     <div class="grid">
       <div class="card kpi span-4"><div class="label" id="k-lcost-label">Reagents to buy</div><div class="value" id="k-lcost">–</div><div class="note" id="k-lcost-n"></div></div>
@@ -539,9 +540,10 @@
       <td class="num">${change(r)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">${scope === "All rulesets" ? "Needs 7 days of history." : "Per-ruleset history began Nov 30, 2026; movers appear from Dec 7."}</td></tr>`;
     document.querySelector("#t-risers tbody").innerHTML = rows(set.risers);
     document.querySelector("#t-fallers tbody").innerHTML = rows(set.fallers);
+    // Typical: the middle hour's 10th percentile, so an hour or two of a reset moves nothing.
     document.getElementById("m-hint").textContent = movers.rank === "gold"
-      ? "Change in median price per item, in gold: the last 24 hours against the same 24 hours a week before, items with 20+ listed."
-      : "Median price over the last 24 hours against the same 24 hours a week before, as a percentage, items with 20+ listed.";
+      ? "Change in typical price per item, in gold: the last 24 hours against the same 24 hours a week before. Typical is the middle hour's 10th percentile, so a reset that lasts an hour or two moves nothing. Items with 20+ listed."
+      : "Typical price over the last 24 hours against the same 24 hours a week before, as a percentage. Typical is the middle hour's 10th percentile, so a reset that lasts an hour or two moves nothing. Items with 20+ listed and at least 1 silver both times.";
   }
   document.getElementById("m-rank").addEventListener("click", async (ev) => {
     const v = ev.target?.dataset?.v;
@@ -1425,13 +1427,14 @@
   }
   // Risky deals: one setting, on Cross-faction and on Earn.
   {
-    const boxes = ["x-risky", "c-risky"].map(id => document.getElementById(id));
+    const boxes = ["x-risky", "c-risky", "l-risky"].map(id => document.getElementById(id));
     for (const el of boxes) el.checked = store.get("risky", "no") === "yes";
     for (const el of boxes) el.addEventListener("change", () => {
       for (const o of boxes) o.checked = el.checked;
       store.set("risky", el.checked ? "yes" : "no");
       if (loaded.factions) drawTrades();
       setCraftRows(); if (loaded.crafting) drawCrafts();
+      if (loaded.leveling && level.rawRecipes) { setLevelRecipes(); drawRoute(); }
     });
   }
   // Where to sell and the alt: one setting each, shown on Earn and on Level.
@@ -1824,6 +1827,12 @@
     return { steps, gaps, objective };
   }
 
+  // A step whose reagents from the auction house need more than are listed there now: buying them
+  // all climbs past the price the step is costed at.
+  function shortBadge(r, crafts) {
+    const short = (level.lines ?? []).filter(l => l.recipe_id === r.recipe_id && onAh(l) && (l.listed ?? 0) < l.quantity * crafts);
+    return !short.length ? "" : ` <span class="badge conf-medium" title="${esc(short.map(l => `${l.reagent_name}: need ${(l.quantity * crafts).toLocaleString()}, ${(l.listed ?? 0).toLocaleString()} listed now`).join("; "))}">short on the AH</span>`;
+  }
   function drawRoute() {
     const fromEl = document.getElementById("l-from"), toEl = document.getElementById("l-to");
     const from = Math.max(1, Math.min(299, Math.floor(Number(fromEl.value) || 1)));
@@ -1886,7 +1895,8 @@
       const badge = (st.cooldown ? `<span class="badge" title="${esc(r.cooldown_group)}: ${cooldownText(r.cooldown_hours)}">1 craft, then ${cooldownText(r.cooldown_hours)} cooldown</span>`
           : `<span class="badge">${color(r, st.from)} → ${color(r, st.to - 1)}</span>`) +
         (st.outside ? ` <span class="badge" title="Nothing the options allow covers these points">only option</span>` : "") +
-        (opts.mode === "sell" && st.ahCrafts > 0 ? ` <span class="badge" title="Sell this many on the auction house, the rest to a vendor">sell ${st.ahCrafts} on the AH</span>` : "");
+        (opts.mode === "sell" && st.ahCrafts > 0 ? ` <span class="badge" title="Sell this many on the auction house, the rest to a vendor">sell ${st.ahCrafts} on the AH</span>` : "") +
+        ((opts.mode === "sell" && st.ahCrafts > 0) || opts.sell === "ah" ? confBadge(r.venue?.conf) : "") + shortBadge(r, st.crafts);
       const key = `${r.recipe_id}:${st.from}`, open = level.open === key;
       rows.push(`<tr class="craft" data-key="${esc(key)}" aria-expanded="${open}"><td>${st.from}–${st.to}</td><td>${made} ${badge}</td>
         <td>${src}</td><td class="num">${st.crafts.toLocaleString()}</td><td class="num">${money(r.gross)}</td>
@@ -1961,14 +1971,24 @@
   // every house combined (0).
   const RULESET_SCOPE = { "PvP": 1001, "Normal": 1002, "Roleplay": 1003, "Roleplay PvP": 1015 };
   const farmHouse = () => faction() ? HOUSES[scope][faction()] : RULESETS.includes(scope) ? RULESET_SCOPE[scope] : 0;
+  // A drop's auction house price in this house: its 10th percentile, believed up to RISK.VENDOR_X
+  // times what vendors ask (items they sell without limit) and RISK.TSM_LOW times TradeSkillMaster's
+  // region-wide average sale price; past either, that anchor (the model's ah_unit, for house h).
+  const AH_UNIT = `(pick anchor_item.vendor.vendor_unit_price when anchor_item.vendor_unlimited and h.p10_unit > ${RISK.VENDOR_X} * anchor_item.vendor.vendor_unit_price
+    pick anchor_tsm.avg_sale_price when anchor_tsm.avg_sale_price > 0 and h.p10_unit > ${RISK.TSM_LOW} * anchor_tsm.avg_sale_price
+    else h.p10_unit)`;
   // Worth the auction house price when it can sell there for more than a vendor pays.
-  const unitValue = "pick h.p10_unit when tradeable and h.p10_unit > sell_price else sell_price";
+  const unitValue = `pick ${AH_UNIT} when tradeable and ${AH_UNIT} > sell_price else sell_price`;
   const priced = (q) => Publisher.query(MODEL, `run: dungeon_drops extend { join_one: h is latest on h.item_id = item_id and h.house_id = ${farmHouse()} } -> ${q}`);
   // The same for Forever's loot as EG Link players recorded it (an item Forever added may
   // have no vendor price or binding on record).
-  const unitValueF = "pick h.p10_unit when tradeable and h.p10_unit > ifnull(sell_price, 0) else ifnull(sell_price, 0)";
+  const unitValueF = `pick ${AH_UNIT} when tradeable and ${AH_UNIT} > ifnull(sell_price, 0) else ifnull(sell_price, 0)`;
   const pricedF = (q) => Publisher.query(MODEL, `run: forever_drops extend { join_one: h is latest on h.item_id = item_id and h.house_id = ${farmHouse()} } -> ${q}`);
   const perKill = (n) => n >= 1 ? n.toFixed(1) : n >= 0.1 ? n.toFixed(2) : `1 in ${Math.round(1 / n).toLocaleString()}`;
+  // A drop valued below its listed price, because an anchor said the listing would not sell there.
+  const capBadge = (r) => r.sold_at !== "Auction house" || !(r.listed_unit > r.unit * 1.0001) ? ""
+    : `<span class="badge conf-medium" title="${esc(`Listed at ${moneyText(r.listed_unit)} here, valued at ${moneyText(r.unit)}: ${
+        r.vendor_buy > 0 && Math.abs(r.unit - r.vendor_buy) < 0.00005 ? "what vendors ask for it" : "TradeSkillMaster's region-wide average sale price"}`)}">capped</span>`;
 
   async function loadFarming() {
     for (const [id, key, def] of [["f-level", "flevel", "60"], ["f-margin", "fmargin", "10"]]) {
@@ -2016,7 +2036,7 @@
             aggregate:
               steady is sum(per_run * (${unitValue})) { where: not is_long_shot } / 10000
               long_shots is sum(per_run * (${unitValue})) { where: is_long_shot } / 10000
-              on_ah is sum(per_run * h.p10_unit) { where: tradeable and h.p10_unit > sell_price } / 10000 }`),
+              on_ah is sum(per_run * ${AH_UNIT}) { where: tradeable and ${AH_UNIT} > sell_price } / 10000 }`),
         pricedF(`{ where: is_boss; group_by: map_id, dungeon
             aggregate: bosses is count(npc_id), loot is sum(chance * (${unitValueF})) / 10000
               fewest is kills.min(), most is kills.max() }`).catch(() => []),
@@ -2116,9 +2136,10 @@
     try {
       const rows = await priced(`{ where: map_id = ${Number(mapId)}${bosses ? " and is_boss" : ""}
           group_by: item_id, item_name, quality, binding, is_long_shot,
-            sold_at is pick 'Auction house' when tradeable and h.p10_unit > sell_price else 'Vendor'
+            sold_at is pick 'Auction house' when tradeable and ${AH_UNIT} > sell_price else 'Vendor'
           aggregate: per_run is per_run.sum(), unit is max(${unitValue}) / 10000, value is sum(per_run * (${unitValue})) / 10000
-            listed is max(h.quantity)
+            listed is max(h.quantity), listed_unit is max(h.p10_unit) / 10000
+            tsm_sale is max(anchor_tsm.avg_sale_price) / 10000, vendor_buy is max(anchor_item.vendor.vendor_unit_price) / 10000
           order_by: value desc
           limit: 20000 }`);
       if (farm.open !== mapId || !cell.isConnected) return;
@@ -2126,7 +2147,7 @@
       const gold = farm.gold.get(mapId) ?? 0;
       const perRun = (n) => n >= 1 ? n.toFixed(1) : n >= 0.1 ? n.toFixed(2) : `1 in ${Math.round(1 / n).toLocaleString()}`;
       const itemRow = (r) => `<tr><td style="padding-left:20px">${itemLink({ item_id: r.item_id, name: r.item_name, quality: r.quality })}${r.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
-          <td>${esc(r.sold_at)}</td><td class="num">${perRun(r.per_run)}</td><td class="num">${money(r.unit)}</td><td class="num">${money(r.value)}</td>
+          <td>${esc(r.sold_at)}</td><td class="num">${perRun(r.per_run)}</td><td class="num">${money(r.unit)}${capBadge(r)}</td><td class="num">${money(r.value)}</td>
           <td class="num ${r.sold_at === "Auction house" && r.listed != null && r.per_run > r.listed / 4 ? "down" : ""}">${r.listed == null ? "–" : Number(r.listed).toLocaleString()}</td></tr>`;
       const section = (title, note, list) => {
         const shown = list.slice(0, TOP), rest = list.slice(TOP);

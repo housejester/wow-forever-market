@@ -289,19 +289,41 @@ source: snapshots is forever.table('history.market_snapshots') extend {
     order_by: price_date
   }
 
-  #(doc) The last 24 hours against the same 24 hours a week before, items with 20+ listed
+  #(doc) Each item's typical price over the last 24 hours against the same 24 hours a week
+  #(doc) before, items with 20+ listed now. Typical: the middle hour's 10th percentile, a median
+  #(doc) of the hours, so an hour or two of a reset (one item left, listed at 500 times its price)
+  #(doc) moves nothing. Refine with where: area = 'Normal · Horde', which filters the first stage.
   view: movers is {
+    where: snapshot_at > now - 24 hours or snapshot_at ? now - 8 days to now - 7 days
     group_by: area, item_id, items.name, items.item_class, items.quality
-    aggregate: price_now, price_7d_ago, change_7d, change_7d_gold, quantity_now
+      period is pick 'now' when snapshot_at > now - 24 hours else 'ago'
+      snapshot_at
+    aggregate: price is p10_gold.max(), qty is quantity_at_snapshot.sum(), one is count()
+  } -> {
+    group_by: area, item_id, name, item_class, quality, period, snapshot_at, price, qty
+    calculate:
+      rn is row_number() { partition_by: area, item_id, period; order_by: price asc }
+      n is sum_window(sum(one)) { partition_by: area, item_id, period }
+  } -> {
+    group_by: area, item_id, name, item_class, quality
+    aggregate:
+      price_now is price.avg() { where: period = 'now' and rn >= n / 2 and rn <= n / 2 + 1 }
+      price_7d_ago is price.avg() { where: period = 'ago' and rn >= n / 2 and rn <= n / 2 + 1 }
+      quantity_now is qty.avg() { where: period = 'now' }
     having: price_now > 0 and price_7d_ago > 0 and quantity_now >= 20
+  } -> {
+    select: area, item_id, name, item_class, quality, price_now, price_7d_ago, quantity_now
+      change_7d is price_now / price_7d_ago - 1
+      change_7d_gold is price_now - price_7d_ago
   }
 
-  #(doc) Biggest moves by percentage
-  view: risers is movers + { order_by: change_7d desc; limit: 25 }
-  view: fallers is movers + { order_by: change_7d asc; limit: 25 }
+  #(doc) Biggest moves by percentage, items at 1 silver or more both times (from 1 copper, any
+  #(doc) listing is a thousandfold rise)
+  view: risers is movers -> { where: price_now >= 0.01 and price_7d_ago >= 0.01; select: *; order_by: change_7d desc; limit: 25 }
+  view: fallers is movers -> { where: price_now >= 0.01 and price_7d_ago >= 0.01; select: *; order_by: change_7d asc; limit: 25 }
   #(doc) Biggest moves in gold per item
-  view: risers_gold is movers + { order_by: change_7d_gold desc; limit: 25 }
-  view: fallers_gold is movers + { order_by: change_7d_gold asc; limit: 25 }
+  view: risers_gold is movers -> { select: *; order_by: change_7d_gold desc; limit: 25 }
+  view: fallers_gold is movers -> { select: *; order_by: change_7d_gold asc; limit: 25 }
 }
 
 source: tsm is forever.table('tsm_latest') extend {
@@ -769,23 +791,33 @@ source: dungeon_mobs is forever.table('dungeon_mobs') extend {
 #(doc) the query with a join to latest on house_id.
 source: dungeon_drops is forever.table('dungeon_drops') extend {
   join_one: px is latest on px.item_id = item_id and px.house_id = 0
-
+  #(doc) The anchors a listed price is checked against: TradeSkillMaster's region-wide average
+  #(doc) sale price, and what vendors ask
+  join_one: anchor_tsm is tsm on anchor_tsm.item_id = item_id
+  join_one: anchor_item is items on anchor_item.item_id = item_id
   dimension:
+    #(doc) Its auction house price, copper: the 10th percentile listed, believed up to 4 times
+    #(doc) what vendors ask (items they sell without limit) and 3 times TradeSkillMaster's
+    #(doc) region-wide average sale price; past either, that anchor is the price. One drop
+    #(doc) listed at 500 times what it sells for would otherwise make a dungeon look rich.
+    ah_unit is pick anchor_item.vendor.vendor_unit_price when anchor_item.vendor_unlimited and px.p10_unit > 4 * anchor_item.vendor.vendor_unit_price
+      pick anchor_tsm.avg_sale_price when anchor_tsm.avg_sale_price > 0 and px.p10_unit > 3 * anchor_tsm.avg_sale_price
+      else px.p10_unit
     #(doc) An item seen less than once in ten runs (from every mob in the dungeon together):
     #(doc) worth its share on average, rarely in one run
     is_long_shot is item_per_run < 0.1
     #(doc) Can be sold on the auction house: not soulbound, not a quest item
     tradeable is binding = 'none' or binding = 'on equip' or binding = 'on use'
-    #(doc) What one drop is worth, copper: its auction house 10th percentile when it can be
+    #(doc) What one drop is worth, copper: its auction house price (ah_unit) when it can be
     #(doc) sold there, is listed and beats the vendor, else its vendor price
-    unit_value is pick px.p10_unit when tradeable and px.p10_unit > sell_price else sell_price
+    unit_value is pick ah_unit when tradeable and ah_unit > sell_price else sell_price
 
   measure:
     expected_per_run is per_run.sum()
     #(doc) Gold a run's drops are worth (auction house where they sell there, vendor otherwise)
     loot_value is sum(per_run * unit_value) / 10000
     #(doc) Of that, from the auction house
-    ah_value is sum(per_run * px.p10_unit) { where: tradeable and px.p10_unit > sell_price } / 10000
+    ah_value is sum(per_run * ah_unit) { where: tradeable and ah_unit > sell_price } / 10000
     #(doc) Of loot_value, from drops seen at least once in ten runs: what a run usually brings
     steady_value is loot_value { where: not is_long_shot }
     #(doc) Of loot_value, from long shots: rare drops, the average of many runs
@@ -818,13 +850,24 @@ source: dungeon_drops is forever.table('dungeon_drops') extend {
 #(doc) One row per creature per item EG Link players saw it drop in a dungeon or raid
 source: forever_drops is forever.table('forever_drops') extend {
   join_one: px is latest on px.item_id = item_id and px.house_id = 0
+  #(doc) The anchors a listed price is checked against: TradeSkillMaster's region-wide average
+  #(doc) sale price, and what vendors ask
+  join_one: anchor_tsm is tsm on anchor_tsm.item_id = item_id
+  join_one: anchor_item is items on anchor_item.item_id = item_id
   dimension:
+    #(doc) Its auction house price, copper: the 10th percentile listed, believed up to 4 times
+    #(doc) what vendors ask (items they sell without limit) and 3 times TradeSkillMaster's
+    #(doc) region-wide average sale price; past either, that anchor is the price. As in
+    #(doc) dungeon_drops.
+    ah_unit is pick anchor_item.vendor.vendor_unit_price when anchor_item.vendor_unlimited and px.p10_unit > 4 * anchor_item.vendor.vendor_unit_price
+      pick anchor_tsm.avg_sale_price when anchor_tsm.avg_sale_price > 0 and px.p10_unit > 3 * anchor_tsm.avg_sale_price
+      else px.p10_unit
     #(doc) Can be sold on the auction house (an item Forever added may have no binding on
     #(doc) record yet: then whether it is listed decides)
     tradeable is binding is null or binding = 'none' or binding = 'on equip' or binding = 'on use'
-    #(doc) What one drop is worth, copper: the auction house 10th percentile when it can be
+    #(doc) What one drop is worth, copper: its auction house price (ah_unit) when it can be
     #(doc) sold there for more than a vendor pays, else the vendor price
-    unit_value is pick px.p10_unit when tradeable and px.p10_unit > ifnull(sell_price, 0) else ifnull(sell_price, 0)
+    unit_value is pick ah_unit when tradeable and ah_unit > ifnull(sell_price, 0) else ifnull(sell_price, 0)
   measure:
     #(doc) Gold a kill's drops are worth on average
     loot_per_kill is sum(chance * unit_value) / 10000
