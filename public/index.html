@@ -1435,17 +1435,27 @@
   const cooldownText = (h) => h == null ? "" : h < 36 ? `${Math.round(h)} hour${Math.round(h) === 1 ? "" : "s"}` : `${Math.round(h / 24 * 10) / 10} days`;
 
   // How a recipe is learned and what it costs: short for a table cell, long for a title.
-  function learnInfo(r) {
+  // The recipe's pattern, plans or tool by name. With links: on the auction house here, its name opens
+  // Item lookup and Wowhead follows; not listed (a drop, a quest), its name opens Wowhead.
+  function patternRef(r, fallback, links) {
+    const name = r.recipe_item_name, id = Number(r.recipe_item_id);
+    if (!links || !name || !id) return esc(name ?? fallback);
+    const wh = `https://www.wowhead.com/forever/item=${id}`;
+    return r.pattern_ah_price != null
+      ? `${itemLink({ item_id: id, name })} (<a href="${wh}" target="_blank" rel="noopener">Wowhead</a>)`
+      : `<a href="${wh}" target="_blank" rel="noopener">${esc(name)}</a>`;
+  }
+  function learnInfo(r, links = false) {
     const ah = r.pattern_ah_price != null ? `${money(r.pattern_ah_price)} on the auction house here` : null;
     switch (r.learned_from) {
       case "automatic": return { short: "Known", long: "Learned with the profession" };
       case "trainer": return { short: `Trainer ${money(r.trainer_fee_gold)}`, long: `Any ${esc(r.profession)} trainer, ${money(r.trainer_fee_gold)}, from skill ${r.learn_skill}` };
       case "vendor": return { short: `Vendor ${money(r.pattern_vendor_gold)}${r.pattern_limited ? "*" : ""}`,
-        long: `${esc(r.recipe_item_name ?? "Its pattern")} from ${esc(r.pattern_vendors ?? "a vendor")}, ${money(r.pattern_vendor_gold)}${r.pattern_limited ? " (limited stock)" : ""}, from skill ${r.learn_skill}${ah ? `; or ${ah}` : ""}` };
+        long: `${patternRef(r, "Its pattern", links)} from ${esc(r.pattern_vendors ?? "a vendor")}, ${money(r.pattern_vendor_gold)}${r.pattern_limited ? " (limited stock)" : ""}, from skill ${r.learn_skill}${ah ? `; or ${ah}` : ""}` };
       case "tool": return { short: `Tool${r.pattern_ah_price != null ? ` ${money(r.pattern_ah_price)}` : ""}`,
-        long: `Use ${esc(r.recipe_item_name ?? "a tool")}${r.learn_skill ? ` (needs ${esc(r.profession)} ${r.learn_skill})` : ""}; it is not used up${ah ? `; ${ah}` : ""}` };
+        long: `Use ${patternRef(r, "a tool", links)}${r.learn_skill ? ` (needs ${esc(r.profession)} ${r.learn_skill})` : ""}; it is not used up${ah ? `; ${ah}` : ""}` };
       case "pattern": return { short: r.pattern_ah_price != null ? `AH ${money(r.pattern_ah_price)}` : "Drop or quest",
-        long: `${esc(r.recipe_item_name ?? "A pattern")}, from a drop, quest or other source${ah ? `; ${ah}` : ""}, from skill ${r.learn_skill}` };
+        long: `${patternRef(r, "A pattern", links)}, from a drop, quest or other source${ah ? `; ${ah}` : ""}, from skill ${r.learn_skill}` };
       default: return { short: "Unknown", long: "Not in Classic Era's trainer or vendor data: most of these are new in Forever" };
     }
   }
@@ -1629,7 +1639,7 @@
           <label>Crafts <input type="number" id="c-n" min="1" max="1000" value="${n}"></label>
           <span class="hint" style="margin:0">${esc(r.recipe_name)} · ${esc(r.house_name)}${r.units_made > 1 ? ` · makes ${Number(r.units_made.toFixed(1))} each` : ""}</span>
         </div>
-        <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r).long}. Not counted in the profit.</p>
+        <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r, true).long}. Not counted in the profit.</p>
         ${r.has_cooldown ? `<p class="hint" style="margin:0 0 8px">Cooldown: ${cooldownText(r.cooldown_hours)}${r.cooldown_group !== r.recipe_name ? `, shared with every recipe in ${esc(r.cooldown_group)}: making any one starts it for all` : ""}. The profit shown is for one craft, so per cooldown: about ${money(r.profit * 24 / r.cooldown_hours)} a day if you make it every time it is ready${r.cooldown_hours < 12 ? " (and are there to)" : ""}.</p>` : ""}
         ${(() => {
           // Where the sale price goes; when the costs pass the sale, the bar spans the costs and a mark shows the sale.
@@ -1999,7 +2009,7 @@
         <label>Crafts <input type="number" id="l-n" min="1" max="5000" value="${n}"></label>
         <span class="hint" style="margin:0">${esc(r.recipe_name)} · skill ${st.from}–${st.to} · ${st.crafts} expected for this step${r.units_made > 1 ? ` · makes ${Number(r.units_made.toFixed(1))} each` : ""}</span>
       </div>
-      <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r).long}.</p>
+      <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r, true).long}.</p>
       <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody>
       ${lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
         <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
