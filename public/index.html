@@ -184,6 +184,10 @@
   button.jump:hover, button.cant:hover, button.more-paths:hover { color: var(--accent); }
   button.more-paths { text-decoration: underline; padding: 0; }
   .badge.use[data-jump] { cursor: pointer; }
+  /* The craft's name may wrap, with its better use on a line of its own, so the table keeps its width */
+  #t-crafts td:first-child { white-space: normal; min-width: 12em; }
+  .use-line { margin-top: 2px; }
+  .use-line .badge.use { margin-left: 0; white-space: nowrap; }
   tr.flash > td { animation: flash 1.6s ease-out; }
   @keyframes flash { from { background: var(--accent-soft); } }
   @media (prefers-reduced-motion: reduce) { tr.flash > td { animation: none; background: var(--accent-soft); } }
@@ -1627,7 +1631,7 @@
     if (!r.best) return "";
     const q = r.best, first = q.steps[0];
     const text = `Worth ${moneyText(q.value)} made into ${pathName(q)}, against ${moneyText(q.value - q.gain)} sold: ${moneyText(q.gain)} more.${q.k < q.units - 1e-9 ? ` That counts ${Number(q.k.toFixed(2))} of the ${q.units} you make, what ${q.end.product_name} sells in ${ROUTE_DAYS} days; the rest sold.` : ""}\n${[...new Set(q.steps.map(s => s.profession))].join(", ")}. Click to go to ${first.product_name}.`;
-    return ` <span class="badge use" role="button" tabindex="0" data-jump="${first.recipe_id}:${r.house_id}" data-tip="${esc(text)}">→ ${esc(pathName(q))} +${money(q.gain)}</span>`;
+    return `<div class="use-line"><span class="badge use" role="button" tabindex="0" data-jump="${first.recipe_id}:${r.house_id}" data-tip="${esc(text)}">→ ${esc(q.end.product_name)} +${money(q.gain)}</span></div>`;
   }
   function drawCrafts() {
     const prof = document.getElementById("c-prof").value;
