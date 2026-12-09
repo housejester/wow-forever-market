@@ -178,6 +178,14 @@
   .badge.conf-low { color: var(--down); border-color: var(--down); font-weight: 700; }
   .badge.conf-medium { color: var(--cut); border-color: var(--cut); }
   table.movers td:first-child { white-space: normal; overflow-wrap: anywhere; }
+  /* An instant tooltip: data-tip shows on hover or focus at once (a native title waits seconds) */
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after {
+    content: attr(data-tip); position: absolute; left: -6px; top: calc(100% + 6px); z-index: 20;
+    width: max-content; max-width: min(300px, 70vw); white-space: pre-line; text-align: left;
+    font: 400 12px/1.4 var(--text); color: var(--ink); background: var(--card); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 9px; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
+  td.num [data-tip]:hover::after, td.num [data-tip]:focus-visible::after { left: auto; right: -6px; }
   /* An event behind a price move, like a blue post: its text in the tooltip */
   .evt { display: inline-block; width: 15px; height: 15px; line-height: 15px; border-radius: 50%; text-align: center;
          font-size: 11px; font-weight: 700; color: #fff; background: var(--q-rare); text-decoration: none; cursor: help;
@@ -735,8 +743,8 @@
     if (!evs.length) return "";
     const text = evs.map(ev => `${new Date(`${String(ev.event_date).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${ev.title}`).join("\n");
     const url = evs.find(ev => ev.url)?.url;
-    return url ? ` <a class="evt" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(text)}" aria-label="${esc(text)}">!</a>`
-      : ` <span class="evt" title="${esc(text)}" aria-label="${esc(text)}" tabindex="0">!</span>`;
+    return url ? ` <a class="evt" href="${esc(url)}" target="_blank" rel="noopener" data-tip="${esc(text)}" aria-label="${esc(text)}">!</a>`
+      : ` <span class="evt" data-tip="${esc(text)}" aria-label="${esc(text)}" tabindex="0">!</span>`;
   };
   let currentItemName = null;
   const eventLines = {
@@ -966,7 +974,7 @@
   const showRisky = () => document.getElementById("x-risky").checked;
   // A badge after a price: nothing when nothing argues against it.
   const confBadge = (c) => !c || c.level === "high" ? ""
-    : `<span class="badge conf-${c.level}" title="${esc(c.why.join("; "))}">${c.level === "low" ? "risky" : "check"}</span>`;
+    : `<span class="badge conf-${c.level}" data-tip="${esc(c.why.join("\n"))}" tabindex="0">${c.level === "low" ? "risky" : "check"}</span>`;
   const confNote = (c) => !c || c.level === "high" ? ""
     : ` <b>${c.level === "low" ? "Risky" : "Worth a check"}:</b> ${esc(c.why.join("; "))}.`;
 
@@ -1879,7 +1887,7 @@
   // all climbs past the price the step is costed at.
   function shortBadge(r, crafts) {
     const short = (level.lines ?? []).filter(l => l.recipe_id === r.recipe_id && onAh(l) && (l.listed ?? 0) < l.quantity * crafts);
-    return !short.length ? "" : ` <span class="badge conf-medium" title="${esc(short.map(l => `${l.reagent_name}: need ${(l.quantity * crafts).toLocaleString()}, ${(l.listed ?? 0).toLocaleString()} listed now`).join("; "))}">short on the AH</span>`;
+    return !short.length ? "" : ` <span class="badge conf-medium" tabindex="0" data-tip="${esc(short.map(l => `${l.reagent_name}: need ${(l.quantity * crafts).toLocaleString()}, ${(l.listed ?? 0).toLocaleString()} listed now`).join("\n"))}">short on the AH</span>`;
   }
   function drawRoute() {
     const fromEl = document.getElementById("l-from"), toEl = document.getElementById("l-to");
@@ -2035,7 +2043,7 @@
   const perKill = (n) => n >= 1 ? n.toFixed(1) : n >= 0.1 ? n.toFixed(2) : `1 in ${Math.round(1 / n).toLocaleString()}`;
   // A drop valued below its listed price, because an anchor said the listing would not sell there.
   const capBadge = (r) => r.sold_at !== "Auction house" || !(r.listed_unit > r.unit * 1.0001) ? ""
-    : `<span class="badge conf-medium" title="${esc(`Listed at ${moneyText(r.listed_unit)} here, valued at ${moneyText(r.unit)}: ${
+    : `<span class="badge conf-medium" tabindex="0" data-tip="${esc(`Listed at ${moneyText(r.listed_unit)} here, valued at ${moneyText(r.unit)}: ${
         r.vendor_buy > 0 && Math.abs(r.unit - r.vendor_buy) < 0.00005 ? "what vendors ask for it" : "TradeSkillMaster's region-wide average sale price"}`)}">capped</span>`;
 
   async function loadFarming() {
