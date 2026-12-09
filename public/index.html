@@ -1740,6 +1740,7 @@
     return { ...found, paths: found.paths.map(q => routed(r, q)).sort((a, c) => c.profit - a.profit) };
   }
   const pathName = (q) => q.steps.map(s => s.product_name).join(" → ");
+  const bestUseOn = () => document.getElementById("c-bestuse").checked;
   // A row's best path, when it beats selling by a useful margin.
   function rowBest(r) {
     if (r.sale_value == null) return null;
