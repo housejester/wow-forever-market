@@ -42,6 +42,19 @@ Worker starts its sync a minute after Blizzard refreshes the auction data, about
 also reloads TradeSkillMaster's data, the recipes, the calendar and the dungeon loot. That repository's README describes
 every table and step; its `scripts/copy_database.py` copied the history collected before this package came here.
 
+## The card
+
+- The thing: an auctioneer's gavel coming down on a pile of gold coins.
+- The place: the twelve auction houses as market stalls, four rulesets of Alliance, Blackwater and Horde, each awning
+  as wide as the gold listed there.
+- The unit, arranged by the data: the item classes as fantasy goods on the market floor, each scaled so its area
+  follows the gold listed in that class across every house now: Trade Goods as bars of copper, silver and gold
+  (1.08 million gold, the largest), Armor as a horned helm (0.99 million), Consumable as a mana potion (0.67 million),
+  Weapon as a sword (0.37 million), Recipe as a sealed scroll (0.34 million) and Quest as a tome (0.17 million).
+- Drawn: the goods, with gold, silver and copper coins spilled in front and a price tag hung from the helm. A plain
+  pile of coins read as any auction; the goods say a fantasy game's auction house at a glance, and their sizes are the
+  Market tab's gold listed by item class.
+
 ## Files
 
 - `wow.malloy`: the sources, measures and views, each with a `#(doc)`.
