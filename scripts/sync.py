@@ -45,7 +45,11 @@ environment (CRED_MIRROR_CELL, CRED_MIRROR_ORG, CRED_MIRROR_ENV, CRED_MIRROR_TOK
 the same database name. Reads come from the first only. A mirror write that fails is
 reported and never stops the sync; scripts/copy_database.py --since fills the gap.
 
-Run: python scripts/sync.py [--daily] [--force] [--out build/sync]
+Local: with --local DIR, the tables go to a local DuckLake instead (scripts/local_lake.py): a
+Postgres catalog (FOREVER_CATALOG) and Parquet files in DIR/data, for running the app on a
+Publisher of your own with no Credible (LOCAL.md). The daily steps then also compact the lake.
+
+Run: python scripts/sync.py [--daily] [--force] [--out build/sync] [--local DIR]
 """
 
 import argparse
@@ -65,6 +69,7 @@ import recipes
 import sales
 import vendor_prices
 from credible import Credible
+from local_lake import LocalLake
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 DATABASE = "forever"
@@ -250,12 +255,14 @@ def main() -> None:
     ap.add_argument("--daily", action="store_true", help="also run the once-a-day steps now")
     ap.add_argument("--force", action="store_true", help="snapshot even when no house's data changed since the last run")
     ap.add_argument("--cred", default="cred", help="cred CLI command, for `cred token` when CRED_TOKEN is unset")
+    ap.add_argument("--local", type=pathlib.Path, default=None,
+                    help="write to a local DuckLake in this directory instead of Credible (LOCAL.md)")
     ap.add_argument("--prev-listings", type=pathlib.Path, default=None,
                     help="the previous run's listings, for sales estimates (default: <out>/../listings/prev.parquet)")
     args = ap.parse_args()
     os.environ.setdefault("CRED_ORG", "jimmeh")
     os.environ.setdefault("CRED_ENV", "wow-forever")
-    cred = target(args.cred)
+    cred = LocalLake(args.local) if args.local else target(args.cred)
     at = bnet.hour_now()
     daily = args.daily or daily_due(cred, at)
     out = args.out
@@ -271,6 +278,8 @@ def main() -> None:
 
     if daily:
         run_daily(cred, args.region, at, out)
+        if isinstance(cred, LocalLake):
+            cred.compact()
     print(f"sync {at:%Y-%m-%d %H:00} UTC done{' (no new data)' if loaded else ''}{' (with daily steps)' if daily else ''}")
 
 

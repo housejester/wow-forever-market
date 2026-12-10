@@ -360,6 +360,11 @@ python scripts/copy_database.py --to-cell production --to-org community --to-env
 
 ## Run it yourself
 
+**Entirely on your own machine, with no Credible:** [LOCAL.md](LOCAL.md) fills a local DuckLake with the
+same pipeline and serves the app from the open-source Malloy Publisher.
+
+Into a Credible environment:
+
 ```
 pip install duckdb
 cd scripts
@@ -369,9 +374,9 @@ python sync.py --daily      # CRED_TOKEN, or a signed-in `cred`; BNET_CLIENT_ID 
 `sync.py` writes to `CRED_ORG` / `CRED_ENV` on `CRED_CELL` (default jimmeh /
 wow-forever on staging).
 
-## Run the app locally
+## Run the app locally against Credible
 
-`cred dev` serves this directory's model and page from a Malloy Publisher on your machine.
+For a standalone copy with no Credible at all, see [LOCAL.md](LOCAL.md). `cred dev` serves this directory's model and page from a Malloy Publisher on your machine.
 The data stays in Credible: the local Publisher has no copy of the `forever` database, and
 forwards each query to the environment it is pinned to. So you need the `cred` CLI, signed in
 (`cred login`), and an environment holding a `forever` database the pipeline has loaded
