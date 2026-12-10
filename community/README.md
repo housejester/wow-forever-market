@@ -42,6 +42,10 @@ Worker starts its sync a minute after Blizzard refreshes the auction data, about
 also reloads TradeSkillMaster's data, the recipes, the calendar and the dungeon loot. That repository's README describes
 every table and step; its `scripts/copy_database.py` copied the history collected before this package came here.
 
+The package also materializes two daily summaries of those tables, `daily_prices` and `daily_sales` (`#(materialize)`
+in `wow.malloy`), which Publisher rebuilds every hour at 40 past (the `schedule` in `publisher.json`). A week's prices
+and sales, and the 7-day sparklines, read them instead of every hourly row.
+
 ## The card
 
 - The thing: an auctioneer's gavel coming down on a pile of gold coins.
