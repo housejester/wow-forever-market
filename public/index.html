@@ -192,6 +192,8 @@
   .use-line { margin-top: 2px; }
   td.trend { white-space: nowrap; }
   .spark { display: inline-flex; align-items: center; gap: 4px; }
+  .spark .pct { min-width: 3.4em; text-align: right; }
+  td.trend .falling { margin-top: 2px; }
   .spark svg { display: block; }
   .use-line .badge.use { margin-left: 0; white-space: nowrap; }
   tr.flash > td { animation: flash 1.6s ease-out; }
@@ -1717,7 +1719,7 @@
     const change = pts.at(-1).v / pts[0].v - 1, cls = change >= 0 ? "up" : "down";
     const tip = pts.map(x => `${new Date(`${String(x.d).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${moneyText(x.v)}`).join("\n");
     return `<span class="spark" tabindex="0" data-tip="${esc(`${area}, each day's middle hour:\n${tip}`)}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${xy}" fill="none" stroke="var(--${cls})" stroke-width="1.5"/></svg>`
-      + `<span class="${cls}">${signedPct(change)}</span>${change <= TREND_FALL ? '<span class="badge conf-medium">falling</span>' : ""}</span>`;
+      + `<span class="pct ${cls}">${signedPct(change)}</span></span>${change <= TREND_FALL ? '<div class="falling"><span class="badge conf-medium">falling</span></div>' : ""}`;
   }
   async function loadTrends(pairs) {
     const want = pairs.filter(([a, i]) => a && i && !trends.has(`${a}|${i}`));
