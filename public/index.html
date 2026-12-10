@@ -503,7 +503,37 @@
 <script src="./vendor/chart.umd.js"></script>
 <script type="module">
   const MODEL = "wow.malloy";
-  const run = (source, q) => Publisher.query(MODEL, `run: ${source} -> ${q}`);
+  // Query results, cached until the next hourly snapshot (cacheStamp is its time, set at boot):
+  // in memory for this page, so a query asked twice is fetched once, and in sessionStorage, so a
+  // reload within the hour is instant. A result too big for storage stays in memory only. Each
+  // caller gets its own copy, so one table sorting its rows never reorders another's.
+  const queryCache = new Map();
+  let cacheStamp = null;
+  function setCacheStamp(stamp) {
+    cacheStamp = stamp;
+    try {
+      for (const k of Object.keys(sessionStorage)) if (k.startsWith("q:") && !k.startsWith(`q:${stamp}|`)) sessionStorage.removeItem(k);
+    } catch { /* storage blocked */ }
+  }
+  // An item filter for a list of ids: a filter string, which compiles to one IN list. A long
+  // item_id = a | b | ... chain is many times slower to run.
+  const itemsIn = (ids) => `item_id ~ f'${[...new Set(ids.map(Number))].join(", ")}'`;
+  const run = async (source, q) => {
+    const text = `run: ${source} -> ${q}`;
+    if (!cacheStamp) return Publisher.query(MODEL, text);
+    const key = `q:${cacheStamp}|${text}`;
+    if (!queryCache.has(key)) {
+      let stored = null;
+      try { stored = sessionStorage.getItem(key); } catch { /* storage blocked */ }
+      const pending = stored ? Promise.resolve(JSON.parse(stored)) : Publisher.query(MODEL, text).then(v => {
+        try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* too big, or storage blocked */ }
+        return v;
+      });
+      queryCache.set(key, pending);
+      pending.catch(() => queryCache.delete(key));
+    }
+    return structuredClone(await queryCache.get(key));
+  };
 
   const esc = (s) => String(s ?? "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
   // Markup as plain text for an attribute: parsed inertly (a template runs nothing), read as text, escaped again.
@@ -913,37 +943,27 @@
   // and each house's week of stock (share of hours listed, units then, usual price). Loaded
   // once per ruleset per page load. rows: items listed in the ruleset now; byItem: every item.
   const rulesetMarkets = new Map();
-  // Each house's last week, per item: the share of hours it was listed, the units then, and its
-  // usual price: the median of its hourly 10th percentiles. A median, because one hour of a reset
-  // (the Horde house's apples at 39g for an hour on Dec 8) lifts an average enough that the next
-  // hour's spike no longer looks like one.
-  const weekQuery = (ruleset) => `{
-      where: houses.ruleset = '${ruleset}' and houses.faction != 'All' and snapshot_at > now - 7 days
-      group_by: item_id, faction is houses.faction, snapshot_at
-      aggregate: p10 is p10_gold.max(), units is quantity_at_snapshot.sum(), one is count(), hours_all is all(count(snapshot_at))
-    } -> {
-      group_by: item_id, faction, snapshot_at, p10, units, hours_all
-      calculate:
-        rn is row_number() { partition_by: item_id, faction; order_by: p10 asc }
-        n is sum_window(sum(one)) { partition_by: item_id, faction }
-    } -> {
-      group_by: item_id, faction
-      aggregate:
-        in_stock_share is n.max() / nullif(hours_all.max(), 0)
-        listed_when_in_stock is units.avg()
-        p10_week is p10.avg() { where: rn >= n / 2 and rn <= n / 2 + 1 }
-      limit: 100000
-    }`;
   function rulesetMarket(ruleset) {
     if (!rulesetMarkets.has(ruleset)) {
+      // The week comes from the model's daily rollups (week_prices, week_sales), which Publisher
+      // keeps built hourly: each house's share of hours an item was listed, the units then, its
+      // usual price (the median of its days' middle-hour 10th percentiles), and units sold.
       const where = ` + { where: houses.ruleset = '${ruleset}' }`;
-      rulesetMarkets.set(ruleset, Promise.all([run("latest", `trade_prices${where}`), run("sales", `faction_sales${where}`),
-        run("snapshots", weekQuery(ruleset))])
-        .then(([prices, sold, stock]) => {
+      const houses = ` + { where: houses.ruleset = '${ruleset}' and houses.faction != 'All' }`;
+      rulesetMarkets.set(ruleset, Promise.all([run("latest", `trade_prices${where}`), run("week_sales", `sold${where}`),
+        run("week_sales", `house_hours${where}`), run("week_prices", `stock${houses}`), run("week_prices", `house_hours${houses}`)])
+        .then(([prices, soldUnits, soldHours, stock, stockHours]) => {
+          const hoursOf = (rows) => Object.fromEntries(rows.map(h => [String(h.faction).toLowerCase(), h.total_hours]));
+          const sh = hoursOf(soldHours), ph = hoursOf(stockHours);
+          const perDay = (units, f) => sh[f] ? (units ?? 0) / sh[f] * 24 : null;
+          const sold = soldUnits.map(r => ({ item_id: r.item_id,
+            alliance_sold_per_day: perDay(r.alliance_units, "alliance"), horde_sold_per_day: perDay(r.horde_units, "horde"),
+            blackwater_sold_per_day: perDay(r.blackwater_units, "blackwater"), blackwater_transfers_per_day: perDay(r.blackwater_transfer_units, "blackwater") }));
           const bySold = new Map(sold.map(r => [r.item_id, r])), byStock = new Map();
           for (const st of stock) {
+            const f = String(st.faction).toLowerCase();
             if (!byStock.has(st.item_id)) byStock.set(st.item_id, {});
-            byStock.get(st.item_id)[st.faction.toLowerCase()] = { share: st.in_stock_share ?? 0, avg: st.listed_when_in_stock, p10: st.p10_week };
+            byStock.get(st.item_id)[f] = { share: ph[f] ? (st.listed_hours ?? 0) / ph[f] : 0, avg: st.listed_when_in_stock, p10: st.p10_week };
           }
           const make = (r, id) => {
             const st = byStock.get(id) ?? {};
@@ -1384,7 +1404,7 @@
       if (!rows.length) { box.innerHTML = `<p class="hint">Nothing on the auction house that ${esc(ev.event_name)}'s quests ask for.</p>`; return; }
       const ids = [...new Set(rows.map(r => Number(r.item_id)))];
       // Both prices the middle hour's 10th percentile of their 24 hours, so a reset hour moves nothing.
-      const moves = await run("snapshots", `moves + { where: ${inScope()} and item_id = ${ids.join(" | ")} }`);
+      const moves = await run("snapshots", `moves + { where: ${inScope()} and ${itemsIn(ids)} }`);
       const byId = new Map(moves.map(m => [m.item_id, m]));
       const seen = new Set();
       const change = (r) => byId.get(r.item_id)?.change_7d;
@@ -1727,7 +1747,7 @@
       const areas = [...new Set(want.map(x => x[0]))], items = [...new Set(want.map(x => Number(x[1])))];
       for (const [a, i] of want) trends.set(`${a}|${i}`, []);
       try {
-        const rows = await run("snapshots", `daily + { where: (area ? ${areas.map(a => `'${a.replace(/'/g, "")}'`).join(" | ")}) and (item_id = ${items.join(" | ")}) }`);
+        const rows = await run("week_prices", `daily + { where: (area ? ${areas.map(a => `'${a.replace(/'/g, "")}'`).join(" | ")}) and ${itemsIn(items)} }`);
         for (const r of rows) {
           const k = `${r.area}|${r.item_id}`;
           if (!trends.has(k)) trends.set(k, []);
@@ -2620,6 +2640,7 @@
       const [[fresh], covRows, evs, cal] = await Promise.all([run("latest", "freshness"), run("snapshots", "coverage"), run("events", "timeline"),
         run("calendar", "markers").catch(() => [])]);
       events = [...evs, ...cal];
+      if (fresh?.snapshot_time) setCacheStamp(String(fresh.snapshot_time));
       const cov = covRows.find(r => r.area === "All rulesets");
       if (fresh) {
         const when = new Date(fresh.snapshot_time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -2628,6 +2649,8 @@
           (cov ? ` · history from ${String(cov.first_snapshot).slice(0, 10)}` : "");
       }
       await loadMarket();
+      // Most people go to Earn or Cross-faction next: start the ruleset's week of data now.
+      if (RULESETS.includes(scope)) rulesetMarket(scope).catch(() => {});
       const m = location.hash.match(/item=(\d+)/);
       if (m) openItem(Number(m[1]));
     } catch (e) { showError("Loading", e); }

@@ -343,6 +343,37 @@ source: snapshots is forever.table('history.market_snapshots') extend {
     limit: 50000
   }
 
+  #(doc) One day of hourly snapshots rolled up per house and item, for history.daily_prices
+  #(doc) (scripts/rollup.py writes each day as it fills): the hours it was listed and the house's
+  #(doc) hours that day, its middle hour's 10th percentile, its average typical price, its lowest
+  #(doc) price, and the units and gold listed summed over its hours (copper; gold listed leaves out
+  #(doc) price-cap listings). Refine with where: snapshot_at.day = @2026-12-09 and house_id = 114.
+  #(doc) One row per day, house and item, materialized as daily_prices. Integer sums are cast to
+  #(doc) BIGINT: DuckDB sums integers as 128-bit, which DuckLake stores as DOUBLE and cannot serve.
+  view: day_rollup is {
+    where: data_source = 'Blizzard snapshot'
+    group_by: d is snapshot_at::date, house_id, item_id, snapshot_at
+    aggregate:
+      p10 is p10_unit.max(), typical is typical_unit.max(), low is min_unit.min()
+      units is quantity_at_snapshot.sum(), gold is listed_gold.sum(), one is count()
+      house_hours is all(count(snapshot_at), d, house_id)
+  } -> {
+    group_by: d, house_id, item_id, snapshot_at, p10, typical, low, units, gold, house_hours
+    calculate:
+      rn is row_number() { partition_by: d, house_id, item_id; order_by: p10 asc }
+      n is sum_window(sum(one)) { partition_by: d, house_id, item_id }
+  } -> {
+    group_by: d, house_id, item_id
+    aggregate:
+      listed_hours is n.max()::"BIGINT"
+      day_hours is house_hours.max()
+      p10_median is p10.avg() { where: rn >= n / 2 and rn <= n / 2 + 1 }
+      typical_avg is typical.avg()
+      min_low is low.min()
+      units_sum is units.sum()::"BIGINT"
+      gold_sum is gold.sum()
+  }
+
   #(doc) moves, for items priced both times with 20+ listed now: the risers and fallers below.
   view: movers is moves -> { where: price_now > 0 and price_7d_ago > 0 and quantity_now >= 20; select: * }
 
@@ -704,6 +735,20 @@ source: sales is forever.table('history.sales_estimates') extend {
     #(doc) Share of gone listings that were reposted
     repost_rate is reposted_listings.sum() / nullif(gone_listings.sum(), 0)
 
+  #(doc) One day of sales estimates rolled up per house and item, for history.daily_sales
+  #(doc) (scripts/rollup.py): units sold (gone, less reposts, plus stacks that shrank, less likely
+  #(doc) alt transfers), units gone, reposted and transferred, and the house's hours of estimates
+  #(doc) that day. Refine with where: data_at.day = @2026-12-09.
+  view: day_rollup is {
+    group_by: d is data_at::date, house_id, item_id
+    aggregate:
+      sold_units is units_out.sum()::"BIGINT"
+      gone_units_sum is sum(gone_units + partial_units)::"BIGINT"
+      reposted_sum is reposted_units.sum()::"BIGINT"
+      transfer_sum is transfer_units_counted.sum()::"BIGINT"
+      day_hours is all(count(data_at), d, house_id)
+  }
+
   #(doc) Hours and houses collected so far
   view: coverage is {
     aggregate:
@@ -929,4 +974,104 @@ source: forever_drops is forever.table('forever_drops') extend {
 source: forever_mobs is forever.table('forever_mobs') extend {
   measure:
     gold_per_kill_gold is gold_per_kill.sum() / 10000
+}
+
+// ---------------------------------------------------------------------------------------
+// Daily rollups, materialized by Publisher (#(materialize)) and rebuilt by the package's hourly
+// schedule (publisher.json), so a week's prices and sales read a few thousand rows a house a day
+// instead of summarizing every hourly row on each view.
+//   daily_sales: incremental on the day; a refresh re-reads the newest day or two and replaces
+//     them, so today's rows keep up as the hours arrive.
+//   daily_prices: the last 10 days, rebuilt whole each run. Its middle hour needs a window
+//     function, which an incremental source cannot use yet; 10 days bound the rebuild.
+// ---------------------------------------------------------------------------------------
+
+#(doc) Each day's sales estimates per house and item: units sold, gone, reposted and likely
+#(doc) transferred, and the house's hours of estimates that day
+#(materialize) name="daily_sales" refresh="incremental" watermark="d"
+source: daily_sales is sales -> day_rollup
+
+#(doc) The last 10 days' prices per house and item: hours listed and the house's hours, the
+#(doc) middle hour's 10th percentile, the average typical price, the lowest price, and units and
+#(doc) gold listed summed over the hours (copper; gold leaves out price-cap listings)
+#(materialize) name="daily_prices"
+source: daily_prices is snapshots -> day_rollup + { where: snapshot_at > now - 10 days }
+
+#(doc) A week from the daily rollups, for Cross-faction, Earn and Level. Refine every view
+#(doc) with where: houses.ruleset = 'Normal' and houses.faction != 'All'.
+source: week_prices is daily_prices extend {
+  join_one: houses with house_id
+  dimension:
+    area is pick houses.ruleset when houses.faction = 'All' else concat(houses.ruleset, ' · ', houses.faction)
+    p10_gold is p10_median / 10000
+
+  #(doc) Each item's last 7 days in each house: hours listed, units listed in those hours, and its
+  #(doc) usual price (the median of its daily middle-hour 10th percentiles), gold
+  view: stock is {
+    where: d > (now - 7 days)::date
+    group_by: item_id, faction is houses.faction, d
+    aggregate: hrs is listed_hours.sum(), units is units_sum.sum(), p10 is p10_gold.max(), one is count()
+  } -> {
+    group_by: item_id, faction, d, hrs, units, p10
+    calculate:
+      rn is row_number() { partition_by: item_id, faction; order_by: p10 asc }
+      n is sum_window(sum(one)) { partition_by: item_id, faction }
+  } -> {
+    group_by: item_id, faction
+    aggregate:
+      listed_hours is hrs.sum()
+      listed_when_in_stock is units.sum() / nullif(hrs.sum(), 0)
+      p10_week is p10.avg() { where: rn >= n / 2 and rn <= n / 2 + 1 }
+    limit: 100000
+  }
+
+  #(doc) Each house's snapshot hours over the last 7 days: what an item's listed hours are a share of
+  view: house_hours is {
+    where: d > (now - 7 days)::date
+    group_by: faction is houses.faction, house_id, d
+    aggregate: h is day_hours.max()
+  } -> {
+    group_by: faction
+    aggregate: total_hours is h.sum()
+  }
+
+  #(doc) Each item's typical price each day of the last 8 (the middle hour's 10th percentile),
+  #(doc) for a sparkline. Refine with where: (area ? 'Normal · Horde') and (item_id = 4536 | 2589).
+  view: daily is {
+    where: d > (now - 8 days)::date
+    group_by: area, item_id, d
+    aggregate: typical is p10_gold.max()
+    order_by: d
+    limit: 100000
+  }
+}
+
+#(doc) A week of sales from the daily rollup, for Cross-faction, Earn and Level. Refine with
+#(doc) where: houses.ruleset = 'Normal'.
+source: week_sales is daily_sales extend {
+  join_one: houses with house_id
+  join_one: items with item_id
+
+  #(doc) Each item's units sold, and Blackwater's likely alt transfers, in each faction's house over
+  #(doc) the last 7 days (divide by the house's hours, from house_hours, for a rate)
+  view: sold is {
+    where: d > (now - 7 days)::date
+    group_by: item_id
+    aggregate:
+      alliance_units is sold_units.sum() { where: houses.faction = 'Alliance' }
+      horde_units is sold_units.sum() { where: houses.faction = 'Horde' }
+      blackwater_units is sold_units.sum() { where: houses.faction = 'Blackwater' }
+      blackwater_transfer_units is transfer_sum.sum() { where: houses.faction = 'Blackwater' and items.item_class != 'Projectile' }
+    limit: 100000
+  }
+
+  #(doc) Each faction's house's hours of sales estimates over the last 7 days
+  view: house_hours is {
+    where: d > (now - 7 days)::date
+    group_by: faction is houses.faction, house_id, d
+    aggregate: h is day_hours.max()
+  } -> {
+    group_by: faction
+    aggregate: total_hours is h.sum()
+  }
 }
