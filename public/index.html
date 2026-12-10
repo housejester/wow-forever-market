@@ -190,6 +190,9 @@
   /* The craft's name may wrap, with its better use on a line of its own, so the table keeps its width */
   #t-crafts td:first-child { white-space: normal; min-width: 12em; }
   .use-line { margin-top: 2px; }
+  td.trend { white-space: nowrap; }
+  .spark { display: inline-flex; align-items: center; gap: 4px; }
+  .spark svg { display: block; }
   .use-line .badge.use { margin-left: 0; white-space: nowrap; }
   tr.flash > td { animation: flash 1.6s ease-out; }
   @keyframes flash { from { background: var(--accent-soft); } }
@@ -338,19 +341,19 @@
         <h2 id="x-a-title">Buy in Blackwater, sell at home</h2>
         <p class="hint" id="x-a-hint"></p>
         <div class="scroll"><table id="t-xa"><thead><tr><th>Item</th><th class="num">Buy in Blackwater</th><th class="num" id="x-a-home">Sell at home</th>
-          <th class="num">Profit each</th><th class="num" id="x-a-sold">Home sells a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+          <th class="num">Profit each</th><th class="num" id="x-a-sold">Home sells a day</th><th class="num">Gold a day</th><th class="num" title="Its typical price each day for the last week, in the house you sell in">7 days</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card span-12">
         <h2 id="x-b-title">Buy at home, list in Blackwater</h2>
         <p class="hint" id="x-b-hint"></p>
         <div class="scroll"><table id="t-xb"><thead><tr><th>Item</th><th class="num" id="x-b-home">Buy at home</th>
-          <th class="num" id="x-b-list">List in Blackwater at</th><th class="num">Profit each</th><th class="num" id="x-b-osold" title="The larger of what Blackwater and the other faction's house sell a day">Buyers a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+          <th class="num" id="x-b-list">List in Blackwater at</th><th class="num">Profit each</th><th class="num" id="x-b-osold" title="The larger of what Blackwater and the other faction's house sell a day">Buyers a day</th><th class="num">Gold a day</th><th class="num" title="Its typical price each day for the last week, in the house you sell in">7 days</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card span-12">
         <h2 id="x-c-title">With an alt or friend on the other side</h2>
         <p class="hint" id="x-c-hint"></p>
         <div class="scroll"><table id="t-xc"><thead><tr><th>Item</th><th class="num">Buy</th><th class="num">Sell</th>
-          <th class="num" title="After both cuts: the selling house's 5% and Blackwater's 15% on the handoff">Profit each</th><th class="num">Sells a day</th><th class="num">Gold a day</th></tr></thead><tbody></tbody></table></div>
+          <th class="num" title="After both cuts: the selling house's 5% and Blackwater's 15% on the handoff">Profit each</th><th class="num">Sells a day</th><th class="num">Gold a day</th><th class="num" title="Its typical price each day for the last week, in the house you sell in">7 days</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="span-12"><h2 style="font:700 16px var(--head);color:var(--head-ink);margin:8px 0 0">Alliance against Horde</h2></div>
       <div class="card kpi span-4"><div class="label">Cheaper on Alliance</div><div class="value Alliance" id="k-ally">–</div><div class="note" id="k-ally-n"></div></div>
@@ -1086,9 +1089,9 @@
       : "";
     if (!RULESETS.includes(scope) || !home) {
       const msg = !RULESETS.includes(scope) ? "Pick a ruleset above: each ruleset has its own Blackwater house." : "Pick Alliance or Horde above as your faction.";
-      document.querySelector("#t-xa tbody").innerHTML = empty(msg, 6);
-      document.querySelector("#t-xb tbody").innerHTML = empty(msg, 6);
-      document.querySelector("#t-xc tbody").innerHTML = empty(msg, 6);
+      document.querySelector("#t-xa tbody").innerHTML = empty(msg, 7);
+      document.querySelector("#t-xb tbody").innerHTML = empty(msg, 7);
+      document.querySelector("#t-xc tbody").innerHTML = empty(msg, 7);
       return;
     }
     const cls = document.getElementById("f-class").value;
@@ -1113,9 +1116,9 @@
     const ctx = { home, other, hk, ok };
     document.querySelector("#t-xa tbody").innerHTML = a.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td><td class="num">${money(x.cost)}</td>
         <td class="num">${money(x.price)}${confBadge(x.conf)}${jumpFlag(x.jump)}</td><td class="num up">${money(x.profit)}</td>
-        <td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
-        (trade.open === x.key ? `<tr class="shop"><td colspan="6">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
-      || empty("Nothing reliably stocked in Blackwater costs less there than it sells for here, after the cut.", 6);
+        <td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td>${trendCell(`${scope} · ${home}`, x.r.item_id)}</tr>` +
+        (trade.open === x.key ? `<tr class="shop"><td colspan="7">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
+      || empty("Nothing reliably stocked in Blackwater costs less there than it sells for here, after the cut.", 7);
 
     // Home supply: listed now (MIN_LISTED or more), or none now but stocked in at least
     // MIN_IN_STOCK of the week's hours, priced at its usual price then and flagged.
@@ -1141,9 +1144,9 @@
         <td class="num">${money(x.price)}${confBadge(x.conf)}${jumpFlag(x.jump)}</td>
         <td class="num up">${money(x.profit)}</td>
         <td class="num">${sold(x.demand)}</td>
-        <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
-        (trade.open === x.key ? `<tr class="shop"><td colspan="6">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
-      || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 6);
+        <td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td>${trendCell(`${scope} · ${x.price === x.theirs ? other : "Blackwater"}`, x.r.item_id)}</tr>` +
+        (trade.open === x.key ? `<tr class="shop"><td colspan="7">${tradeDetail(x, ctx)}</td></tr>` : "")).join("")
+      || empty("Nothing sells for more in Blackwater, after its cut, than it costs here.", 7);
 
     // C: through an alt. Buy in one faction's house, hand over in Blackwater (its 15% cut on the
     // handoff price is the cost), sell in the other faction's house less 5%. The handoff price
@@ -1170,9 +1173,11 @@
     document.querySelector("#t-xc tbody").innerHTML = cTop.map(x => `<tr class="craft" data-key="${x.key}" aria-expanded="${trade.open === x.key}"><td>${itemLink(x.r)}</td>
         <td class="num">${money(x.cost)}<div class="hint" style="margin:0">in ${side(x.from)}</div></td>
         <td class="num">${money(x.price)}${confBadge(x.conf)}<div class="hint" style="margin:0">in ${side(x.to)}</div>${jumpFlag(x.jump)}</td>
-        <td class="num up">${money(x.profit)}</td><td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td></tr>` +
-        (trade.open === x.key ? `<tr class="shop"><td colspan="6">${chainDetail(x, { ...ctx, side })}</td></tr>` : "")).join("")
-      || empty("No gap between the two faction houses covers both cuts.", 6);
+        <td class="num up">${money(x.profit)}</td><td class="num">${sold(x.perDaySold)}</td><td class="num">${x.perDay > 0 ? money(x.perDay) : "–"}</td>${trendCell(`${scope} · ${side(x.to)}`, x.r.item_id)}</tr>` +
+        (trade.open === x.key ? `<tr class="shop"><td colspan="7">${chainDetail(x, { ...ctx, side })}</td></tr>` : "")).join("")
+      || empty("No gap between the two faction houses covers both cuts.", 7);
+    loadTrends([...a.map(x => [`${scope} · ${home}`, x.r.item_id]), ...b.map(x => [`${scope} · ${x.price === x.theirs ? other : "Blackwater"}`, x.r.item_id]),
+      ...cTop.map(x => [`${scope} · ${side(x.to)}`, x.r.item_id])]);
     trade.shown = new Map([...a, ...b, ...cTop].map(x => [x.key, x]));
     document.getElementById("x-risky-n").textContent = riskyHidden && !showRisky()
       ? `${riskyHidden.toLocaleString()} risky deal${riskyHidden === 1 ? "" : "s"} left out` : "";
@@ -1666,10 +1671,11 @@
     const best = rows[0];
     document.getElementById("k-crafts").textContent = rows.length.toLocaleString();
     document.getElementById("k-crafts-n").textContent = best ? `best: ${best.product_name}, ${moneyText(best.profit)} a craft` : "with the filters above";
-    document.querySelector("#t-crafts thead").innerHTML = `<tr><th>Makes</th><th>Profession</th><th>Learn</th>${allHouses ? "<th>House</th>" : ""}
-      <th class="num">Cost a craft</th><th class="num">Sells for</th><th class="num">Profit a craft${bestUseOn() ? "<br>at its best use" : ""}</th><th class="num">Return</th>
-      <th class="num" title="Estimated sales a day in the house it sells in (our hourly snapshots, last 7 days)">Sold / day</th><th class="num" title="Listed now in the house it sells in">Listed</th></tr>`;
-    const cols = allHouses ? 10 : 9;
+    document.querySelector("#t-crafts thead").innerHTML = `<tr><th>Makes</th><th>Learn</th>${allHouses ? "<th>House</th>" : ""}
+      <th class="num">Cost a craft</th><th class="num">Sells for</th><th class="num">Profit a craft${bestUseOn() ? "<br>at its best use" : ""}</th>
+      <th class="num" title="The product's typical price each day for the last week, where it sells">7 days</th>
+      <th class="num" title="Estimated sales a day in the house it sells in (our hourly snapshots, last 7 days)">Sold / day</th></tr>`;
+    const cols = allHouses ? 8 : 7;
     const shown = rows.slice(0, 100);
     document.querySelector("#t-crafts tbody").innerHTML = shown.map(r => {
       const k = `${r.recipe_id}:${r.house_id}`, open = craft.open === k;
@@ -1677,16 +1683,17 @@
       const cd = r.has_cooldown ? `<span class="badge" title="${esc(r.cooldown_group)}">${cooldownText(r.cooldown_hours)} cooldown</span>` : "";
       return `<tr class="craft" data-key="${esc(k)}" aria-expanded="${open}">
         <td>${itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })}${made}${cd}${useBadge(r)}</td>
-        <td>${esc(r.profession)}</td><td title="${plainAttr(learnInfo(r).long)}">${learnInfo(r).short}</td>${allHouses ? `<td>${esc(r.house_name)}</td>` : ""}
+        <td title="${plainAttr(learnInfo(r).long)}">${esc(r.profession)}<div class="hint" style="margin:0">${learnInfo(r).short}</div></td>${allHouses ? `<td>${esc(r.house_name)}</td>` : ""}
         <td class="num">${money(r.cost)}</td><td class="num">${money(r.sale_value)}${r.units_made > 1 ? `<div class="hint" style="margin:0">${Number(r.units_made.toFixed(1))} × ${money(r.product_price)}</div>` : ""}${
           r.venue?.where === "blackwater" ? '<div class="hint" style="margin:0">in Blackwater</div>'
           : r.venue?.where === "alt" ? `<div class="hint" style="margin:0">in ${esc(r.venue.house)}, via your alt</div>`
           : r.venue?.usual ? '<div class="hint down" style="margin:0">none listed now: usual price</div>' : ""}${confBadge(r.venue?.conf)}${jumpFlag(r.venue?.jump)}</td>
-        <td class="num ${r.profit >= 0 ? "up" : "down"}">${r.profit >= 0 ? "" : "−"}${money(Math.abs(r.profit))}${r.best && bestUseOn() ? `<div class="hint" style="margin:0;white-space:nowrap">${r.sold_profit >= 0 ? "" : "−"}${money(Math.abs(r.sold_profit))} if sold</div>` : ""}${r.has_cooldown ? `<div class="hint" style="margin:0">per cooldown · ${money(r.profit * 24 / r.cooldown_hours)} a day</div>` : ""}</td><td class="num">${pct(r.ret)}</td>
-        <td class="num">${r.sold_per_day == null || r.sold_per_day < 0.05 ? "–" : r.sold_per_day.toFixed(r.sold_per_day < 10 ? 1 : 0)}</td>
-        <td class="num">${(r.product_listed ?? 0).toLocaleString()}</td></tr>` +
+        <td class="num ${r.profit >= 0 ? "up" : "down"}">${r.profit >= 0 ? "" : "−"}${money(Math.abs(r.profit))}${r.best && bestUseOn() ? `<div class="hint" style="margin:0;white-space:nowrap">${r.sold_profit >= 0 ? "" : "−"}${money(Math.abs(r.sold_profit))} if sold</div>` : ""}${r.has_cooldown ? `<div class="hint" style="margin:0">per cooldown · ${money(r.profit * 24 / r.cooldown_hours)} a day</div>` : ""}${craft.rank === "roi" ? `<div class="hint" style="margin:0">${pct(r.ret)} return</div>` : ""}</td>
+        ${trendCell(sellArea(r), r.product_item_id)}
+        <td class="num">${r.sold_per_day == null || r.sold_per_day < 0.05 ? "–" : r.sold_per_day.toFixed(r.sold_per_day < 10 ? 1 : 0)}</td></tr>` +
         (open ? `<tr class="shop"><td colspan="${cols}" id="shop-${esc(k)}"><p class="hint">Loading the shopping list…</p></td></tr>` : "");
     }).join("") || `<tr><td colspan="${cols}" class="empty">${q ? `No recipe here makes "${esc(q)}" with every reagent priced.` : "No profitable crafts with these filters."}</td></tr>`;
+    loadTrends(shown.map(r => [sellArea(r), r.product_item_id]));
     document.getElementById("c-more").textContent = (rows.length > 100 ? `Showing the top 100 of ${rows.length.toLocaleString()}.` : "")
       + (craft.riskyHidden && !showRisky() ? ` ${craft.riskyHidden.toLocaleString()} recipe${craft.riskyHidden === 1 ? "" : "s"} left out: they only sell at risky prices.` : "");
     if (craft.open) {
@@ -1694,6 +1701,45 @@
       if (r) drawShopping(r); else craft.open = null;
     }
   }
+
+  // ---- 7 days: a sparkline of each day's typical price, in Earn and Cross-faction -------
+  // One query per table for the items it shows, in the house each one sells in, cached by
+  // "area|item". A fall of 20% or more over the week is marked: a deal on it may not last.
+  const trends = new Map(), TREND_FALL = -0.2;
+  const trendCell = (area, item) => `<td class="num trend" data-trend="${esc(area)}|${Number(item)}">${trendHtml(area, Number(item))}</td>`;
+  function trendHtml(area, item) {
+    const s = trends.get(`${area}|${item}`);
+    if (!s) return '<span class="hint">…</span>';
+    const pts = s.filter(x => x.v > 0);
+    if (pts.length < 2) return '<span class="hint">–</span>';
+    const W = 64, H = 18, lo = Math.min(...pts.map(x => x.v)), hi = Math.max(...pts.map(x => x.v));
+    const xy = pts.map((x, i) => `${(i * (W - 2) / (pts.length - 1) + 1).toFixed(1)},${(H - 2 - (hi > lo ? (x.v - lo) / (hi - lo) : 0.5) * (H - 4)).toFixed(1)}`).join(" ");
+    const change = pts.at(-1).v / pts[0].v - 1, cls = change >= 0 ? "up" : "down";
+    const tip = pts.map(x => `${new Date(`${String(x.d).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${moneyText(x.v)}`).join("\n");
+    return `<span class="spark" tabindex="0" data-tip="${esc(`${area}, each day's middle hour:\n${tip}`)}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${xy}" fill="none" stroke="var(--${cls})" stroke-width="1.5"/></svg>`
+      + `<span class="${cls}">${signedPct(change)}</span>${change <= TREND_FALL ? '<span class="badge conf-medium">falling</span>' : ""}</span>`;
+  }
+  async function loadTrends(pairs) {
+    const want = pairs.filter(([a, i]) => a && i && !trends.has(`${a}|${i}`));
+    if (want.length) {
+      const areas = [...new Set(want.map(x => x[0]))], items = [...new Set(want.map(x => Number(x[1])))];
+      for (const [a, i] of want) trends.set(`${a}|${i}`, []);
+      try {
+        const rows = await run("snapshots", `daily + { where: (area ? ${areas.map(a => `'${a.replace(/'/g, "")}'`).join(" | ")}) and (item_id = ${items.join(" | ")}) }`);
+        for (const r of rows) {
+          const k = `${r.area}|${r.item_id}`;
+          if (!trends.has(k)) trends.set(k, []);
+          trends.get(k).push({ d: r.d, v: r.typical });
+        }
+      } catch (e) { console.error("7 days", e); }
+    }
+    document.querySelectorAll("td.trend[data-trend]").forEach(td => {
+      const [a, i] = td.dataset.trend.split("|");
+      td.innerHTML = trendHtml(a, Number(i));
+    });
+  }
+  // The house a craft's product sells in, as an area ("Normal · Blackwater").
+  const sellArea = (r) => `${String(r.house_name).split(" · ")[0]} · ${r.venue ? venueName(r.venue) : String(r.house_name).split(" · ")[1]}`;
 
   const shoppingCache = new Map();
   // ---- a craft opened: summary chips, then three tabs ------------------------

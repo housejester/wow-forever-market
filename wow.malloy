@@ -324,6 +324,25 @@ source: snapshots is forever.table('history.market_snapshots') extend {
       change_7d_gold is price_now - price_7d_ago
   }
 
+  #(doc) Each item's typical price each day of the last 8: the middle hour's 10th percentile, so an
+  #(doc) hour of a reset moves nothing. For a sparkline; refine with
+  #(doc) where: area = 'Normal · Horde' and item_id = 4536 | 2589, which filters the first stage.
+  view: daily is {
+    where: snapshot_at > now - 8 days
+    group_by: area, item_id, d is snapshot_at.day, snapshot_at
+    aggregate: price is p10_gold.max(), one is count()
+  } -> {
+    group_by: area, item_id, d, snapshot_at, price
+    calculate:
+      rn is row_number() { partition_by: area, item_id, d; order_by: price asc }
+      n is sum_window(sum(one)) { partition_by: area, item_id, d }
+  } -> {
+    group_by: area, item_id, d
+    aggregate: typical is price.avg() { where: rn >= n / 2 and rn <= n / 2 + 1 }
+    order_by: d
+    limit: 50000
+  }
+
   #(doc) moves, for items priced both times with 20+ listed now: the risers and fallers below.
   view: movers is moves -> { where: price_now > 0 and price_7d_ago > 0 and quantity_now >= 20; select: * }
 
