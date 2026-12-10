@@ -298,10 +298,10 @@ source: snapshots is forever.table('history.market_snapshots') extend {
   }
 
   #(doc) Each item's typical price over the last 24 hours against the same 24 hours a week
-  #(doc) before, items with 20+ listed now. Typical: the middle hour's 10th percentile, a median
-  #(doc) of the hours, so an hour or two of a reset (one item left, listed at 500 times its price)
-  #(doc) moves nothing. Refine with where: area = 'Normal · Horde', which filters the first stage.
-  view: movers is {
+  #(doc) before. Typical: the middle hour's 10th percentile, a median of the hours, so an hour or two
+  #(doc) of a reset (one item left, listed at 500 times its price) moves nothing. Refine with
+  #(doc) where: area = 'Normal · Horde' and item_id = 4536 | 2589, which filters the first stage.
+  view: moves is {
     where: snapshot_at > now - 24 hours or snapshot_at ? now - 8 days to now - 7 days
     group_by: area, item_id, items.name, items.item_class, items.quality
       period is pick 'now' when snapshot_at > now - 24 hours else 'ago'
@@ -318,12 +318,14 @@ source: snapshots is forever.table('history.market_snapshots') extend {
       price_now is price.avg() { where: period = 'now' and rn >= n / 2 and rn <= n / 2 + 1 }
       price_7d_ago is price.avg() { where: period = 'ago' and rn >= n / 2 and rn <= n / 2 + 1 }
       quantity_now is qty.avg() { where: period = 'now' }
-    having: price_now > 0 and price_7d_ago > 0 and quantity_now >= 20
   } -> {
     select: area, item_id, name, item_class, quality, price_now, price_7d_ago, quantity_now
-      change_7d is price_now / price_7d_ago - 1
+      change_7d is price_now / nullif(price_7d_ago, 0) - 1
       change_7d_gold is price_now - price_7d_ago
   }
+
+  #(doc) moves, for items priced both times with 20+ listed now: the risers and fallers below.
+  view: movers is moves -> { where: price_now > 0 and price_7d_ago > 0 and quantity_now >= 20; select: * }
 
   #(doc) Biggest moves by percentage, items at 1 silver or more both times (from 1 copper, any
   #(doc) listing is a thousandfold rise)

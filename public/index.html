@@ -990,7 +990,8 @@
     return { now, usual, jumped, price: jumped && priceBasis() === "usual" ? usual : now };
   }
   // How far to trust a selling price: what backs it, or what argues against it.
-  //   Low: no sales seen in that house this week; over VENDOR_X times what a vendor asks, for an
+  //   Low: a grey (Poor) item selling under once a day there; no sales seen in that house this
+  //        week; over VENDOR_X times what a vendor asks, for an
   //        item vendors sell without limit; over TSM_LOW times TradeSkillMaster's region-wide
   //        average sale price.
   //   Medium: over TSM_MEDIUM times that average; few listed there now (a price a couple of
@@ -1000,6 +1001,7 @@
   const HOUSE_NAMES = { alliance: "Alliance", horde: "Horde", blackwater: "Blackwater" };
   function confidence(m, k, price, { sold, listed, jump } = {}) {
     const why = [], where = HOUSE_NAMES[k] ?? k;
+    if (m?.quality === "POOR" && !(sold >= 1)) why.push(["low", "a grey item: most go to a vendor, and few sell on the auction house"]);
     if (sold != null && sold < RISK.NO_SALES) why.push(["low", `no sales seen in ${where} in the last week`]);
     else if (sold != null && sold < RISK.FEW_SALES) why.push(["medium", `under one sold a day in ${where}`]);
     if (m?.vendor_unlimited && m.vendor_buy_gold > 0 && price > RISK.VENDOR_X * m.vendor_buy_gold)
@@ -1374,20 +1376,23 @@
       if (evState.open !== ev.holiday_id) return;
       if (!rows.length) { box.innerHTML = `<p class="hint">Nothing on the auction house that ${esc(ev.event_name)}'s quests ask for.</p>`; return; }
       const ids = [...new Set(rows.map(r => Number(r.item_id)))];
-      const moves = await run("snapshots", `{ where: ${inScope()} and item_id = ${ids.join(" | ")}; group_by: item_id; aggregate: price_now, price_7d_ago, change_7d }`);
+      // Both prices the middle hour's 10th percentile of their 24 hours, so a reset hour moves nothing.
+      const moves = await run("snapshots", `moves + { where: ${inScope()} and item_id = ${ids.join(" | ")} }`);
       const byId = new Map(moves.map(m => [m.item_id, m]));
       const seen = new Set();
+      const change = (r) => byId.get(r.item_id)?.change_7d;
+      // Biggest rise over 7 days first; items with no price a week ago last, by quest.
       const out = rows.filter(r => r.price_now != null || r.listed_now != null).filter(r => {
         const k = `${r.item_id}:${r.via_name ?? ""}`; if (seen.has(k)) return false; seen.add(k); return true;
-      });
+      }).sort((a, b) => (change(b) ?? -Infinity) - (change(a) ?? -Infinity) || String(a.quest).localeCompare(String(b.quest)));
       box.innerHTML = `<div class="scroll"><table><thead><tr><th>Item</th><th>Why</th><th class="num">Asked for</th><th class="num">7 days ago</th><th class="num">Price now</th><th class="num">Change</th><th class="num">Listed</th></tr></thead><tbody>
         ${out.map(r => { const m = byId.get(r.item_id) ?? {}; return `<tr>
           <td>${itemLink({ item_id: r.item_id, name: r.name, quality: r.quality })}</td>
           <td>${r.role === "turn-in" ? `turn in: ${esc(r.quest)}` : `crafts ${esc(r.via_name)} (${esc(r.quest)})`}</td>
-          <td class="num">${r.qty}</td><td class="num">${money(m.price_7d_ago)}</td><td class="num">${money(r.price_now)}</td>
+          <td class="num">${r.qty}</td><td class="num">${money(m.price_7d_ago)}</td><td class="num">${money(m.price_now ?? r.price_now)}</td>
           <td class="num">${m.change_7d == null ? "–" : signedPct(m.change_7d)}</td><td class="num">${r.listed_now == null ? "–" : Number(r.listed_now).toLocaleString()}</td></tr>`; }).join("")}
         </tbody></table></div>
-        <p class="hint" style="margin:8px 0 0">From Classic Era's quests (CMaNGOS classic-db): Forever may have changed some. Items not on the auction house are left out.</p>`;
+        <p class="hint" style="margin:8px 0 0">Biggest rise over 7 days first. Prices are each day's middle hour, so an hour of a reset moves nothing. From Classic Era's quests (CMaNGOS classic-db): Forever may have changed some. Items not on the auction house are left out.</p>`;
     } catch (e) { box.innerHTML = ""; showError("World events", e); }
   }
   document.getElementById("t-events").addEventListener("click", (ev) => {
