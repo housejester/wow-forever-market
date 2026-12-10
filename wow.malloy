@@ -70,7 +70,11 @@ source: latest is forever.table('latest_market') extend {
     median_gold is typical_unit / 10000
     p10_gold is p10_unit / 10000
     min_gold is min_unit / 10000
-    listed_gold is quantity * typical_unit / 10000
+    #(doc) Gold listed for this item: units times its typical price, left out when that price is
+    #(doc) 100,000 gold or more. No Classic item trades near that; such listings are jokes or typos at
+    #(doc) the auction house's 9,999,999g cap (one Common Brown Shirt in Normal Horde, Dec 7, 2026), and
+    #(doc) one of them would outweigh every other listing in its class.
+    listed_gold is pick 0 when typical_unit >= 1000000000 else quantity * typical_unit / 10000
 
   measure:
     median_price is median_gold.avg()
@@ -206,7 +210,8 @@ source: snapshots is forever.table('history.market_snapshots') extend {
     median_gold is typical_unit / 10000
     p10_gold is p10_unit / 10000
     min_gold is min_unit / 10000
-    listed_gold is quantity_at_snapshot * typical_unit / 10000
+    #(doc) Gold listed: units times typical price, left out at 100,000 gold or more (see latest)
+    listed_gold is pick 0 when typical_unit >= 1000000000 else quantity_at_snapshot * typical_unit / 10000
 
   measure:
     #(doc) Average over the snapshots in the group: a day's value is the mean of its hours

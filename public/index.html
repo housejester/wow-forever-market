@@ -24,6 +24,8 @@
     --frame: 1px solid #4c5a78; --frame-shadow: inset 0 0 0 1px #0a0f1c, inset 0 0 0 2px #1c2740; --radius: 6px;
     --tab-glow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); --coin-ring: rgba(0,0,0,.5); --cut: #e0a23c;
     --tab-on: var(--accent); --tab-on-bg: transparent; --tab-on-r: 0;
+    /* Six series colours for charts of categories, the same in every style */
+    --series-1: #f0c75e; --series-2: #6aa2ff; --series-3: #f0776d; --series-4: #4cc38a; --series-5: #b35cf5; --series-6: #5fd3e6;
   }
   /* Tome light: parchment, deep red tabs, a book-like text face. */
   :root[data-mode="light"] {
@@ -38,6 +40,7 @@
     --frame: 2px double #a98a52; --frame-shadow: none; --radius: 4px;
     --tab-glow: none; --coin-ring: rgba(60,40,10,.35); --cut: #9a5a00;
     --tab-on: var(--on-accent); --tab-on-bg: var(--accent); --tab-on-r: 6px 6px 0 0;
+    --series-1: #9a6b00; --series-2: #1f5fb8; --series-3: #a3261a; --series-4: #1d6b3a; --series-5: #7b2fb8; --series-6: #0f7f8c;
   }
   /* Faction: Tome's faces and frames in the colours of the faction picked at the top. Horde red on dark stone,
      Alliance blue with gold titles, and Blackwater's sea green for all factions or Blackwater. Each light block
@@ -653,9 +656,13 @@
         <td class="num">${bigGold(r.gold_traded)}</td></tr>`).join("");
   }
 
+  let lastClassTrend = null;
   function drawClassTrend(rows, classes) {
     const days = [...new Set(rows.map(r => r.price_date))].sort();
-    const palette = [css("--accent"), css("--alliance"), css("--horde"), css("--q-uncommon"), css("--q-epic"), css("--blackwater")];
+    // Its own six colours, not the style's: in the Faction style the accent is the faction's own
+    // colour, and Armor (the accent) drew in the same blue as the next class.
+    lastClassTrend = [rows, classes];
+    const palette = [1, 2, 3, 4, 5, 6].map(i => css(`--series-${i}`));
     const datasets = classes.map((cls, i) => {
       const byDay = Object.fromEntries(rows.filter(r => r.item_class === cls).map(r => [r.price_date, r.gold_listed]));
       return { label: cls ?? "Unknown", data: days.map(d => byDay[d] ?? null), borderColor: palette[i], backgroundColor: palette[i], tension: .25, pointRadius: days.length < 10 ? 4 : 0, spanGaps: true };
@@ -2590,6 +2597,7 @@
       if (ch.options.plugins?.legend?.labels) ch.options.plugins.legend.labels.color = css("--muted");
       ch.update("none");
     }
+    if (lastClassTrend) drawClassTrend(...lastClassTrend);
     // The item charts' lines are the houses' and the style's colours: draw them again.
     if (redrawItem && typeof currentItem !== "undefined" && currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
   }
