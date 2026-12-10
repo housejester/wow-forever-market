@@ -43,7 +43,7 @@ def vendor_prices(region: str, recipes_dir: pathlib.Path, out: pathlib.Path) -> 
     dest = out / "vendor_reagents.parquet"
     tmp = out / "vendor.json.tmp"
     tmp.write_text(json.dumps(found))
-    con.execute(f"""copy (select cast(item_id as bigint) item_id, cast(name as varchar) name,
+    con.execute(f"""copy (select cast(item_id as bigint) as item_id, cast(name as varchar) as name,
                          cast(vendor_unit_price as double) vendor_unit_price
                   from read_json_auto('{tmp}')) to '{dest}' (format parquet)""")
     tmp.unlink()

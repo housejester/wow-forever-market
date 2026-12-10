@@ -133,8 +133,8 @@ def sources(recipe_skill: pathlib.Path, wago_dir: pathlib.Path, dest: pathlib.Pa
         tmp.unlink()
     # Every creature, and every item each sells, directly and through its vendor template.
     con.execute("""create view creatures as
-      select cast(Entry as bigint) entry, Name name, cast(TrainerTemplateId as bigint) ttpl,
-             cast(VendorTemplateId as bigint) vtpl from creature_template""")
+      select cast(Entry as bigint) as entry, Name as name, cast(TrainerTemplateId as bigint) as ttpl,
+             cast(VendorTemplateId as bigint) as vtpl from creature_template""")
     con.execute("""create view sells as
       select cast(v.entry as bigint) npc, cast(v.item as bigint) item, cast(v.maxcount as integer) maxcount from npc_vendor v
       union all
@@ -270,14 +270,14 @@ def event_items(con, dest: pathlib.Path) -> pathlib.Path:
     con.execute(f"""
       copy (
         with ev as (
-          select cast(entry as int) event,
+          select cast(entry as int) as event,
                  case when description like 'Darkmoon Faire (Elwynn%' then 263
                       when description like 'Darkmoon Faire (Mulgore%' then 264
                       else cast(holiday as int) end as holiday_id
           from game_event
         ),
         eq as (
-          select cast(event as int) event, cast(quest as bigint) quest from game_event_quest
+          select cast(event as int) as event, cast(quest as bigint) as quest from game_event_quest
           union
           select cast(g.event as int), cast(r.quest as bigint) from game_event_creature g
           join creature c on cast(c.guid as bigint) = cast(g.guid as bigint)
@@ -285,13 +285,13 @@ def event_items(con, dest: pathlib.Path) -> pathlib.Path:
           where cast(g.event as int) > 0
         ),
         req as (
-          select cast(entry as bigint) quest, Title title,
-                 unnest([ReqItemId1, ReqItemId2, ReqItemId3, ReqItemId4]) item,
-                 unnest([ReqItemCount1, ReqItemCount2, ReqItemCount3, ReqItemCount4]) n
+          select cast(entry as bigint) as quest, Title as title,
+                 unnest([ReqItemId1, ReqItemId2, ReqItemId3, ReqItemId4]) as item,
+                 unnest([ReqItemCount1, ReqItemCount2, ReqItemCount3, ReqItemCount4]) as n
           from quest_template
         ),
         turn_in as (
-          select distinct ev.holiday_id, req.title as quest, cast(req.item as bigint) item_id, cast(req.n as integer) qty
+          select distinct ev.holiday_id, req.title as quest, cast(req.item as bigint) as item_id, cast(req.n as integer) as qty
           from eq join ev using (event) join req using (quest)
           where ev.holiday_id > 0 and cast(req.item as bigint) > 0
         )

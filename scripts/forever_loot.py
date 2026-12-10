@@ -164,7 +164,7 @@ def forever_loot(dest: pathlib.Path, wago_dir: pathlib.Path):
             rows.append([m, instance[m], npc, name, npc in boss_of, iid, d / windows[npc] * share, max(deaths[npc], windows[npc]), d, "corpse"])
     # Rolled items: a boss item seen in rolls takes the rolled chance when enough kills back it
     con = duckdb.connect()
-    con.execute(f"""create table q as select cast(ID as bigint) id, Display_lang name, cast(OverallQualityID as integer) quality,
+    con.execute(f"""create table q as select cast(ID as bigint) as id, Display_lang as name, cast(OverallQualityID as integer) quality,
                     cast(Bonding as integer) bonding, cast(SellPrice as bigint) sell_price, pref from (
                       select ID, Display_lang, OverallQualityID, Bonding, SellPrice, 0 pref from read_csv('{forever_items}', header=true, all_varchar=true)
                       union all select ID, Display_lang, OverallQualityID, Bonding, SellPrice, 1 from read_csv('{era_items}', header=true, all_varchar=true))
