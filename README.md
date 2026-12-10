@@ -369,6 +369,38 @@ python sync.py --daily      # CRED_TOKEN, or a signed-in `cred`; BNET_CLIENT_ID 
 `sync.py` writes to `CRED_ORG` / `CRED_ENV` on `CRED_CELL` (default jimmeh /
 wow-forever on staging).
 
+## Run the app locally
+
+`cred dev` serves this directory's model and page from a Malloy Publisher on your machine.
+The data stays in Credible: the local Publisher has no copy of the `forever` database, and
+forwards each query to the environment it is pinned to. So you need the `cred` CLI, signed in
+(`cred login`), and an environment holding a `forever` database the pipeline has loaded
+(jimmeh / wow-forever on staging, or your own; see Run it yourself).
+
+```
+cred dev                          # this directory's pinned organization and environment
+cred dev -o ORG -e ENVIRONMENT    # another one; remembered in .credible/config.json
+```
+
+The first run downloads the Publisher (about 30 seconds) and opens the Publisher's own UI.
+The app is at
+
+```
+http://localhost:<uiPort>/environments/<environment>-local/packages/wow-forever-market/index.html
+```
+
+with `uiPort` from `.credible/config.json` (4000 by default; `--port` picks another, and is remembered) and the
+environment's name with `-local` after it: `wow-forever-local` for wow-forever. Ctrl-C stops it.
+
+- **Edits apply as you save.** A change to `wow.malloy` or `public/` is served on the next
+  request; reload the page.
+- **The daily summaries are not built locally.** `cred dev` plans `daily_prices` and
+  `daily_sales` (`#(materialize)`) without building them, so their views are answered from the
+  hourly tables: Cross-faction, Professions: Earn and their 7-day columns are slower than on
+  Credible, from seconds to a minute.
+- **Nothing here publishes.** Publishing is `cred publish`, after `cred status` shows the
+  organization and environment you mean.
+
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This project is
 not affiliated with Blizzard, TradeSkillMaster or Forever AH. Code is MIT licensed.
 
