@@ -190,6 +190,14 @@
   /* The craft's name may wrap, with its better use on a line of its own, so the table keeps its width */
   #t-crafts td:first-child { white-space: normal; min-width: 12em; }
   .use-line { margin-top: 2px; }
+  /* Cooldowns, Gather, Disenchant, What I have, an item's Use it */
+  .sub-line { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+  .btn-mini { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .btn-mini:hover, .btn-mini:focus-visible { border-color: var(--accent); }
+  .verdict { padding: 8px 10px; border-radius: var(--radius); background: var(--accent-soft); margin: 6px 0 10px; }
+  .verdict b { font-family: var(--head); color: var(--head-ink); }
+  tr.best-row td { background: var(--accent-soft); }
+  .warn { color: var(--cut); }
   td.trend { white-space: nowrap; }
   .spark { display: inline-flex; align-items: center; gap: 4px; }
   .spark .pct { min-width: 3.4em; text-align: right; }
@@ -268,8 +276,12 @@
     <button role="tab" aria-selected="false" data-tab="events">Events</button>
     <button role="tab" aria-selected="false" data-tab="crafting">Professions: Earn</button>
     <button role="tab" aria-selected="false" data-tab="leveling">Professions: Level</button>
+    <button role="tab" aria-selected="false" data-tab="cooldowns">Professions: Cooldowns</button>
+    <button role="tab" aria-selected="false" data-tab="gather">Professions: Gather</button>
+    <button role="tab" aria-selected="false" data-tab="disenchant">Disenchant</button>
     <button role="tab" aria-selected="false" data-tab="farming">Dungeons</button>
     <button role="tab" aria-selected="false" data-tab="factions">Cross-faction</button>
+    <button role="tab" aria-selected="false" data-tab="stash">What I have</button>
   </nav>
 </header>
 
@@ -440,6 +452,7 @@
       <label title="Each reagent from whichever of this house and the Blackwater house is cheaper"><input type="checkbox" id="l-bw"> Buy reagents in Blackwater too</label>
       <label title="When what you make goes to the auction house">Sell <select id="l-sellwhere"><option value="best" selected>where it pays most</option><option value="home">at home only</option></select></label>
       <label title="Then a product can also go to the other faction's house, handed over in Blackwater at the break-even price"><input type="checkbox" id="l-alt"> I have a character on the other side</label>
+      <label title="What you make goes to a vendor or is disenchanted, whichever brings more: the average of what it breaks into, sold here less the cut"><input type="checkbox" id="l-de"> I can disenchant what I make</label>
       <label>Other patterns <select id="l-other"><option value="ah" selected>If on the auction house here</option><option value="any">Any (drops, quests, unknown)</option><option value="none">None</option></select></label>
       <label title="Auction house prices that nothing backs: no sales in that house this week, far over what a vendor asks, or far over TradeSkillMaster's region-wide sale price. Off, such a product counts at its vendor price."><input type="checkbox" id="l-risky"> Show risky prices</label>
     </div>
@@ -459,6 +472,68 @@
       </div>
     </div>
   </section>
+  <section id="tab-cooldowns" hidden>
+    <div class="controls"><span class="mine-house"></span></div>
+    <p class="hint">One card per cooldown: what to do with today's, ranked by profit per cooldown, then what to do with what it makes. "Lists at" is the auction house price; "you get" is that less the cut; "profit" is what you get less what the inputs cost. Inputs you hold (What I have) count at what selling them brings.</p>
+    <div class="grid" id="cd-cards"><p class="empty span-12">Loading…</p></div>
+  </section>
+
+  <section id="tab-gather" hidden>
+    <div class="controls">
+      <span class="mine-house"></span>
+      <span class="chips" id="ga-prof" role="group" aria-label="Profession">
+        <button type="button" data-v="Leather" aria-pressed="true">Skinning</button><button type="button" data-v="Herb" aria-pressed="false">Herbalism</button><button type="button" data-v="Metal &amp; Stone" aria-pressed="false">Mining</button></span>
+      <label>I gather about <input type="number" id="ga-rate" min="1" max="2000" value="40"> an hour</label>
+    </div>
+    <div class="grid">
+      <div class="card span-12">
+        <h2>Worth gathering now</h2>
+        <p class="hint" id="ga-hint"></p>
+        <div class="scroll"><table id="t-gather"><thead><tr><th>Material</th><th class="num">Lists at now</th><th class="num">Usually lists at</th><th class="num">7 days</th><th class="num">Listed</th><th class="num">House sells a day</th><th class="num">Your hour vs a day's sales</th><th class="num">You get, an hour</th><th></th></tr></thead><tbody></tbody></table></div>
+        <p class="hint" id="ga-note" style="margin:8px 0 0"></p>
+      </div>
+      <div class="card span-12" id="ga-smelt" hidden>
+        <h2>Smelt or sell</h2>
+        <p class="hint">What smelting adds over selling the ore you hold: the bar's "you get" less what you'd get for its ore.</p>
+        <div class="scroll"><table id="t-smelt"><thead><tr><th>Smelt</th><th class="num">Ore: you get</th><th class="num">Bars: you get</th><th class="num">Smelting adds</th><th class="num">Bars sell a day</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-disenchant" hidden>
+    <div class="controls"><span class="mine-house"></span></div>
+    <p class="hint">A disenchant is a roll: an item breaks into one of a few results, each with its own chance. Each item shows the range one disenchant gets you, the average over many, and the likeliest results, valued at this house's prices less the cut. The odds are Classic Era's disenchant tables (CMaNGOS); Forever may differ.</p>
+    <div class="grid">
+      <div class="card span-12">
+        <h2>Listed below what they disenchant into</h2>
+        <p class="hint">Buy the cheapest listing, disenchant it, sell what it breaks into. "10 of them" is what ten disenchants likely come to (8 times in 10), against what the ten cost: the luck evens out over a stack. You need enough Enchanting for the item's level.</p>
+        <div class="scroll"><table id="t-flips"><thead><tr><th>Item</th><th class="num">Lists at (cheapest)</th><th class="num">One disenchant: you get</th><th class="num">Average profit</th><th class="num">Chance one loses</th><th class="num">10 of them</th><th>Likeliest results</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card span-12">
+        <h2>What disenchanting gives, today</h2>
+        <div class="scroll"><table id="t-demats"><thead><tr><th>Material</th><th class="num">Lists at</th><th class="num">You get</th><th class="num">Listed</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-stash" hidden>
+    <div class="grid">
+      <div class="card span-8">
+        <h2>What I have</h2>
+        <p class="hint">Materials you hold or gather. Wherever a craft uses one, Earn, Level, Cooldowns and an item's Use it count it at what selling it would bring (its list price less the cut) instead of what buying it costs. Kept in this browser only. "+ I have" on an item's page or a Gather row adds to it too.</p>
+        <form id="st-form" class="controls" autocomplete="off">
+          <label>Item <input type="search" id="st-item" list="st-names" placeholder="Start typing a name" style="width:220px"></label>
+          <label>How many <input type="number" id="st-qty" min="0" max="99999" value="20" style="width:80px"></label>
+          <label><input type="checkbox" id="st-gather"> I gather this</label>
+          <button type="submit" class="btn-mini">Add</button>
+        </form>
+        <datalist id="st-names"></datalist>
+        <p class="hint" id="st-msg" hidden></p>
+        <div class="scroll"><table id="t-stash"><thead><tr><th>Item</th><th class="num">How many</th><th></th><th class="num">You get, selling them</th><th></th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
   <section id="tab-farming" hidden>
     <div class="controls">
       <label>Your level <input type="number" id="f-level" min="10" max="60" value="60"></label>
@@ -585,7 +660,8 @@
   function showTab(tab) {
     for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
     for (const s of document.querySelectorAll("main section")) s.hidden = s.id !== `tab-${tab}`;
-    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions, events: loadEvents, crafting: loadCrafting, leveling: loadLeveling, farming: loadFarming }[tab])?.(); }
+    if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions, events: loadEvents, crafting: loadCrafting, leveling: loadLeveling, farming: loadFarming,
+      cooldowns: loadCooldowns, gather: loadGather, disenchant: loadDisenchant, stash: loadStash }[tab])?.(); }
   }
   document.querySelector("nav").addEventListener("click", (ev) => { const t = ev.target?.dataset?.tab; if (t) showTab(t); });
   document.addEventListener("click", (ev) => {
@@ -783,12 +859,14 @@
                 <td class="num">${money(h.median_price)}</td><td class="num">${money(h.min_price)}</td><td class="num">${(h.quantity_listed ?? 0).toLocaleString()}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Not listed in any auction house today.</td></tr>`}
             </tbody></table></div>
           </div>
+          <div class="card span-12" id="i-useit"><p class="empty">Working out what to do with it…</p></div>
           ${RULESETS.includes(scope) ? `<div class="card span-12">
             <h2>Price history by auction house</h2>
             <p class="hint">Each of the ${esc(scope)} auction houses in its own colour: the median as a solid line, the 10th percentile dashed${itemGrain === "hour" ? ", one point per hourly snapshot over the last 7 days" : ", one point per day from Nov 30 (the average of its hours, today's so far), ending with a larger point for each house's price now"}. A gap is a stretch with none listed there.</p>
             <div class="chart"><canvas id="c-item-houses"></canvas></div>
           </div>` : ""}
         </div>`;
+      drawUseIt(id);
       if (itemGrain === "hour") {
         const hourly = await run("snapshots", `item_hourly + { where: item_id = ${id} and ${inScope()} }`);
         drawItem(hourly.map(r => ({ ...r, price_date: r.snapshot_at })), true);
@@ -1505,7 +1583,10 @@
   const venueName = (v) => v.where === "home" ? v.house : v.where === "blackwater" ? "Blackwater" : v.house;
   const vendorFactor = () => (1 - Number(document.getElementById("c-barter").value)) * (1 - Number(document.getElementById("c-rep").value));
   const withDiscount = (r) => {
-    const cost = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * vendorFactor();
+    // Reagents held (What I have) count at what selling them brings: the cut less than buying.
+    const saving = heldSaving((craft.recipeLines.get(`${r.house_id}:${r.recipe_id}`) ?? [])
+      .map(x => ({ id: x.reagent_item_id, quantity: x.quantity, unit: x.unit, vendor: x.from_vendor })), r.faction);
+    const cost = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * vendorFactor() - saving;
     const profit = r.sale_value - cost;
     return { ...r, cost, profit, ret: cost > 0 ? profit / cost : null, daily: profit * (r.sold_per_day ?? 0) };
   };
@@ -2072,7 +2153,7 @@
     const sel = document.getElementById("l-prof");
     if ([...sel.options].some(o => o.value === saved)) sel.value = saved;
     sel.addEventListener("change", () => { store.set("lprof", sel.value); refreshLeveling(); });
-    for (const id of ["l-from", "l-to", "l-sell", "l-vendor", "l-other", "l-days"]) document.getElementById(id).addEventListener("change", drawRoute);
+    for (const id of ["l-from", "l-to", "l-sell", "l-vendor", "l-other", "l-days", "l-de"]) document.getElementById(id).addEventListener("change", drawRoute);
     document.querySelector("#t-route tbody").addEventListener("click", (ev) => {
       if (ev.target.closest("a.item, input")) return;
       const tr = ev.target.closest("tr.craft");
@@ -2108,6 +2189,8 @@
         run("profession_ranks", `ranks + { where: profession = '${prof}' }`).catch(() => []), rulesetMarket(levelRuleset()).catch(() => null)]);
       if (level.key !== key) return;
       level.rawRecipes = recipes; level.rawLines = lines; level.market = market?.byItem ?? null;
+      level.deBack = await levelDisenchant(recipes).catch(() => new Map());
+      if (level.key !== key) return;
       setLevelRecipes(); level.lines = lines.map(adoptLine); level.ranks = ranks; level.open = null; level.crafts = {};
       drawRoute();
     } catch (e) { showError("Professions: Level", e); }
@@ -2126,9 +2209,15 @@
     // so a near tie goes to fewer crafts; 5 gold for Fewest crafts, so time outweighs reagents.
     const perCraft = opts.mode === "fast" ? 5 : 0.0005;
     const HOUSES = 12;
+    // Reagents held (What I have) count at what selling them brings; with disenchanting on, what
+    // you make goes to a vendor or is disenchanted, whichever brings more (on average).
+    const linesOf = new Map();
+    for (const l of level.lines) { if (!linesOf.has(l.recipe_id)) linesOf.set(l.recipe_id, []); linesOf.get(l.recipe_id).push(l); }
+    const de = document.getElementById("l-de").checked ? (level.deBack ?? new Map()) : new Map();
     const recs = level.recipes.filter(r => r.unpriced_reagents === 0 && r.yellow_skill > 0 && r.gray_skill > 0).map(r => {
-      const gross = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * f;
-      const vendorBack = r.product_item_id == null ? 0 : (r.vendor_value ?? 0);
+      const saving = heldSaving((linesOf.get(r.recipe_id) ?? []).map(l => ({ id: l.reagent_item_id, quantity: l.quantity, unit: l.ah_price, vendor: l.buy_at === "Vendor" })), levelFaction());
+      const gross = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * f - saving;
+      const vendorBack = r.product_item_id == null ? 0 : Math.max(r.vendor_value ?? 0, (de.get(Number(r.product_item_id)) ?? 0) * (r.units_made || 1));
       const ahBack = r.product_item_id == null ? 0 : Math.max(r.sale_value ?? 0, vendorBack);
       const shownBack = opts.sell === "none" ? 0 : opts.sell === "ah" ? ahBack : vendorBack;
       // Sell as you go: this house's share of the region's sales over the days set, in crafts.
@@ -2617,6 +2706,7 @@
     if (loaded.leveling) refreshLeveling();
     if (loaded.farming) refreshFarming();
     if (loaded.factions) drawTrades();
+    refreshMine();
     if (currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
   });
 
@@ -2631,8 +2721,460 @@
     if (loaded.crafting) refreshCrafting();
     if (loaded.leveling) refreshLeveling();
     if (loaded.farming) refreshFarming();
+    refreshMine();
     if (currentItem != null && !document.getElementById("tab-item").hidden) openItem(currentItem);
   });
+
+  // ---- the house the newer profession tabs read, and money in three words -------
+  // Cooldowns, Gather, Disenchant and an item's Use it read one auction house: the faction picked
+  // at the top, else the one picked on those tabs (remembered), in the ruleset picked (Normal when
+  // every ruleset is). Every money figure there says what it is: "lists at" (the auction house
+  // price), "you get" (that less the cut) or "profit" (what you get less what the inputs cost).
+  const mineRuleset = () => RULESETS.includes(scope) ? scope : "Normal";
+  const mineFaction = () => {
+    if (faction()) return faction();
+    const f = store.get("mfaction", "Horde");
+    return FACTIONS.includes(f) ? f : "Horde";
+  };
+  const mineHouse = () => HOUSES[mineRuleset()][mineFaction()];
+  const mineArea = () => `${mineRuleset()} · ${mineFaction()}`;
+  const cutOf = (f) => f === "Blackwater" ? 0.15 : 0.05;
+  const youGet = (list, f = mineFaction()) => list == null ? null : list * (1 - cutOf(f));
+  const listsAt = (g) => g == null ? "" : `<span class="sub-line">lists at ${money(g)}</span>`;
+  const pctText = (x) => x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`;
+  function fillMineHouse() {
+    for (const el of document.querySelectorAll(".mine-house")) {
+      el.innerHTML = faction()
+        ? `<span class="hint" style="margin:0">The ${esc(mineArea())} auction house</span>`
+        : `<span class="hint" style="margin:0">${esc(mineRuleset())}</span> <span class="chips" role="group" aria-label="Auction house">${FACTIONS.map(f =>
+          `<button type="button" data-mine="${f}" aria-pressed="${f === mineFaction()}">${f}</button>`).join("")}</span>`;
+    }
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest?.("[data-mine]");
+    if (!b || !FACTIONS.includes(b.dataset.mine)) return;
+    store.set("mfaction", b.dataset.mine);
+    refreshMine();
+  });
+  function refreshMine() {
+    fillMineHouse();
+    if (loaded.cooldowns) drawCooldowns();
+    if (loaded.gather) drawGather();
+    if (loaded.disenchant) drawDisenchant();
+    if (loaded.stash) drawStash();
+    if (currentItem != null && !document.getElementById("tab-item").hidden) drawUseIt(currentItem);
+  }
+
+  // ---- What I have: kept in this browser, like "I can't make this" ---------------
+  // A material held or gathered counts, wherever a craft uses it, at what selling it would bring
+  // (its list price less the cut) instead of what buying it costs: gathered is not free, since
+  // selling it is the alternative, but it is cheaper than buying.
+  const stash = (() => {
+    try {
+      const v = JSON.parse(store.get("stash", "[]"));
+      return Array.isArray(v) ? v.filter(s => Number.isInteger(s?.id) && Number.isFinite(s?.q)) : [];
+    } catch { return []; }
+  })();
+  const held = (id) => stash.find(s => s.id === Number(id));
+  const saveStash = () => store.set("stash", JSON.stringify(stash));
+  function setHeld(id, name, q, gather) {
+    id = Number(id);
+    const s = held(id);
+    if (s) { s.q = q; s.g = !!gather; if (name) s.name = name; }
+    else stash.push({ id, name: name || `Item ${id}`, q, g: !!gather });
+    saveStash(); stashChanged();
+  }
+  function dropHeld(id) {
+    const i = stash.findIndex(s => s.id === Number(id));
+    if (i < 0) return;
+    stash.splice(i, 1); saveStash(); stashChanged();
+  }
+  function stashChanged() {
+    if (loaded.stash) drawStash();
+    if (loaded.crafting) drawCrafts();
+    if (loaded.leveling) drawRoute();
+    if (loaded.cooldowns) drawCooldowns();
+    if (currentItem != null && !document.getElementById("tab-item").hidden) drawUseIt(currentItem);
+  }
+  // What holding reagents saves on a craft: each held unit counts at its list price less the cut,
+  // so it costs the cut less than buying it. Lines: [{ id, quantity, unit (list price), vendor }].
+  function heldSaving(lines, f) {
+    let s = 0;
+    for (const x of lines) if (held(x.id) && !x.vendor && x.unit != null) s += x.quantity * x.unit * cutOf(f);
+    return s;
+  }
+  const haveButton = (id, name, gather) => held(id)
+    ? `<button type="button" class="btn-mini" data-tab-open="stash">In What I have</button>`
+    : `<button type="button" class="btn-mini" data-have="${Number(id)}" data-name="${esc(name)}" data-gather="${gather ? 1 : 0}">+ I have</button>`;
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest?.("[data-have]");
+    if (!b) return;
+    const s = held(b.dataset.have);
+    setHeld(b.dataset.have, b.dataset.name, s ? s.q : 20, b.dataset.gather === "1" || !!s?.g);
+  });
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest?.("[data-tab-open]");
+    if (b && ["stash"].includes(b.dataset.tabOpen)) showTab(b.dataset.tabOpen);
+  });
+  function loadStash() {
+    document.getElementById("st-form").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const name = document.getElementById("st-item").value.trim();
+      const hit = catalog.find(r => r.name?.toLowerCase() === name.toLowerCase());
+      const msg = document.getElementById("st-msg");
+      if (!hit) {
+        msg.hidden = false;
+        msg.textContent = name ? `No listed item is named "${name}": pick one from the list as you type.` : "Type an item's name.";
+        return;
+      }
+      msg.hidden = true;
+      const q = Math.max(0, Math.min(99999, Math.round(Number(document.getElementById("st-qty").value) || 0)));
+      setHeld(hit.item_id, hit.name, q, document.getElementById("st-gather").checked);
+      document.getElementById("st-item").value = "";
+    });
+    document.querySelector("#t-stash tbody").addEventListener("click", (ev) => {
+      const tog = ev.target.closest("[data-st-tog]"), del = ev.target.closest("[data-st-del]");
+      if (tog) { const s = held(tog.dataset.stTog); if (s) setHeld(s.id, s.name, s.q, !s.g); }
+      if (del) dropHeld(del.dataset.stDel);
+    });
+    drawStash();
+  }
+  async function drawStash() {
+    const tbody = document.querySelector("#t-stash tbody");
+    const names = document.getElementById("st-names");
+    if (names && names.childElementCount !== catalog.length) names.innerHTML = catalog.map(r => `<option value="${esc(r.name)}"></option>`).join("");
+    if (!stash.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty">Nothing yet. Add an item above, or use "+ I have" on an item's page or a Gather row.</td></tr>`;
+      return;
+    }
+    const house = mineHouse(), f = mineFaction();
+    let price = new Map();
+    try {
+      const rows = await run("latest", `{ where: house_id = ${house} and ${itemsIn(stash.map(s => s.id))}; group_by: item_id; aggregate: p10_price }`);
+      price = new Map(rows.map(r => [r.item_id, r.p10_price]));
+    } catch { /* the list still shows without prices */ }
+    tbody.innerHTML = stash.map(s => {
+      const p = price.get(s.id);
+      return `<tr><td>${itemLink({ item_id: s.id, name: s.name })}</td><td class="num">${s.q.toLocaleString()}</td>
+        <td><button type="button" class="btn-mini" data-st-tog="${s.id}" aria-pressed="${!!s.g}">${s.g ? "I gather this" : "have"}</button></td>
+        <td class="num">${p != null ? money(youGet(p, f) * s.q) + listsAt(p) : '<span class="hint">not listed here</span>'}</td>
+        <td><button type="button" class="btn-mini" data-st-del="${s.id}" aria-label="Remove ${esc(s.name)}">Remove</button></td></tr>`;
+    }).join("");
+  }
+
+  // ---- disenchanting: every result's odds (static), valued at a house's prices -------
+  let deOutcomes = null;     // disenchant_id -> [{ p, mats: [{ id, name, units }] }]
+  const dePacks = new Map(); // house -> Promise<{ stats: Map(disenchant_id -> stats), mats, faction }>
+  async function deOutcomesOnce() {
+    if (!deOutcomes) {
+      const rows = await run("disenchant_outcomes", "every_outcome");
+      const by = new Map();
+      for (const r of rows) {
+        if (!by.has(r.disenchant_id)) by.set(r.disenchant_id, new Map());
+        const o = by.get(r.disenchant_id);
+        if (!o.has(r.outcome)) o.set(r.outcome, { p: r.probability, mats: [] });
+        if (r.item_id != null && r.units > 0) o.get(r.outcome).mats.push({ id: r.item_id, name: r.name, units: r.units });
+      }
+      deOutcomes = new Map([...by].map(([d, o]) => [d, [...o.values()]]));
+    }
+    return deOutcomes;
+  }
+  // One disenchant of each table at a house's prices: every result's value (what selling its
+  // materials gets you), the average, the range, the spread, and the likeliest results.
+  function dePack(house, f) {
+    if (!dePacks.has(house)) {
+      dePacks.set(house, (async () => {
+        const outs = await deOutcomesOnce();
+        const ids = [...new Set([...outs.values()].flat().flatMap(o => o.mats.map(x => x.id)))];
+        const rows = await run("latest", `{ where: house_id = ${house} and ${itemsIn(ids)}; group_by: item_id, items.name, items.quality; aggregate: p10_price, quantity_listed }`);
+        const price = new Map(rows.map(r => [r.item_id, r.p10_price]));
+        const stats = new Map();
+        for (const [d, list] of outs) {
+          const vals = list.map(o => ({
+            p: o.p, v: o.mats.reduce((s, x) => s + x.units * (youGet(price.get(x.id), f) ?? 0), 0),
+            label: o.mats.map(x => `${x.units} ${x.name}`).join(" + ") || "nothing",
+          }));
+          const mean = vals.reduce((s, o) => s + o.p * o.v, 0);
+          const sd = Math.sqrt(vals.reduce((s, o) => s + o.p * (o.v - mean) ** 2, 0));
+          stats.set(d, { mean, sd, vals, lo: Math.min(...vals.map(o => o.v)), hi: Math.max(...vals.map(o => o.v)),
+            top: [...vals].sort((a, b) => b.p - a.p).slice(0, 4), unpriced: list.some(o => o.mats.some(x => !price.has(x.id))) });
+        }
+        return { stats, mats: rows, faction: f };
+      })().catch(e => { dePacks.delete(house); throw e; }));
+    }
+    return dePacks.get(house);
+  }
+  const loseChance = (st, paid) => st.vals.reduce((s, o) => s + (o.v < paid ? o.p : 0), 0);
+  const likeliest = (st) => st.top.map(o => `${esc(o.label)} <span class="hint" style="margin:0">${Math.round(o.p * 100)}% · ${money(o.v)}</span>`).join("<br>");
+
+  function loadDisenchant() { drawDisenchant(); }
+  async function drawDisenchant() {
+    fillMineHouse();
+    const house = mineHouse(), f = mineFaction();
+    const flips = document.querySelector("#t-flips tbody"), mats = document.querySelector("#t-demats tbody");
+    flips.innerHTML = `<tr><td colspan="7" class="empty">Loading…</td></tr>`;
+    try {
+      const [pack, listed] = await Promise.all([dePack(house, f), run("latest", `disenchantables + { where: house_id = ${house} }`)]);
+      if (mineHouse() !== house) return;
+      const rows = listed.map(r => ({ ...r, st: pack.stats.get(r.disenchant_id) }))
+        .filter(r => r.st && !r.st.unpriced && r.min_price > 0 && r.st.mean > r.min_price * 1.15)
+        .sort((a, b) => (b.st.mean - b.min_price) - (a.st.mean - a.min_price)).slice(0, 30);
+      const n = 10;
+      flips.innerHTML = rows.map((r, i) => {
+        const st = r.st, lose = loseChance(st, r.min_price);
+        const lo = Math.max(0, n * st.mean - 1.28 * st.sd * Math.sqrt(n)), hi = n * st.mean + 1.28 * st.sd * Math.sqrt(n);
+        return `<tr class="${i === 0 ? "best-row" : ""}"><td>${itemLink(r)}<span class="sub-line">item level ${r.item_level} · ${r.quantity_listed} listed</span></td>
+          <td class="num">${money(r.min_price)}</td><td class="num">${money(st.lo)} – ${money(st.hi)}<span class="sub-line">average ${money(st.mean)}</span></td>
+          <td class="num up"><b>${money(st.mean - r.min_price)}</b></td><td class="num ${lose > 0.3 ? "warn" : ""}">${Math.round(lose * 100)}%</td>
+          <td class="num">${money(lo)} – ${money(hi)}<span class="sub-line">for ${money(r.min_price * n)}</span></td><td style="font-size:12px">${likeliest(st)}</td></tr>`;
+      }).join("") || `<tr><td colspan="7" class="empty">Nothing is listed below what it disenchants into right now.</td></tr>`;
+      mats.innerHTML = [...pack.mats].sort((a, b) => b.p10_price - a.p10_price).map(m => `<tr><td>${itemLink(m)}</td><td class="num">${money(m.p10_price)}</td>
+        <td class="num">${money(youGet(m.p10_price, f))}</td><td class="num">${(m.quantity_listed ?? 0).toLocaleString()}</td></tr>`).join("");
+    } catch (e) { flips.innerHTML = ""; showError("Disenchant", e); }
+  }
+
+  // ---- every way to turn an item into gold in a house, best first -------------------
+  // Selling it now, holding it for its usual price, a vendor, disenchanting it, and every craft
+  // that uses it: each per unit of the item, as what you get. A craft's is what its product lists
+  // at, less the cut and its other reagents (bought), per unit of this item.
+  async function waysOut(house, f, id) {
+    const fl = f.toLowerCase();
+    const [now, info, uses, market, pack] = await Promise.all([
+      run("latest", `{ where: house_id = ${house} and item_id = ${Number(id)}; group_by: item_id; aggregate: p10_price, min_price, quantity_listed }`),
+      run("items", `{ where: item_id = ${Number(id)}; select: item_id, name, quality, vendor_gold, disenchant_id }`),
+      run("craft", `uses + { where: house_id = ${house} and reagent_item_id = ${Number(id)} }`),
+      rulesetMarket(mineRuleset()).catch(() => null), dePack(house, f).catch(() => null)]);
+    const it = info[0] ?? { item_id: id, name: `Item ${id}` };
+    const recipes = uses[0]?.used_in ?? [];
+    const ops = recipes.length ? await run("craft", `opportunities + { where: house_id = ${house} and recipe_id ~ f'${recipes.map(x => Number(x.recipe_id)).join(", ")}' }`) : [];
+    const list = now[0]?.p10_price ?? null, m = market?.byItem?.get(Number(id));
+    const usual = m?.stock?.[fl]?.p10 ?? null, sold = m?.[`${fl}_sold_per_day`] ?? null;
+    const opts = [];
+    if (list != null) opts.push({ kind: "sell", name: "Sell it now", per: youGet(list, f), sub: listsAt(list), sold });
+    if (usual != null && list != null && usual > list * 1.05) opts.push({ kind: "sell", name: "Hold it, and sell at its usual price", per: youGet(usual, f), sub: listsAt(usual), sold });
+    if (it.vendor_gold) opts.push({ kind: "vendor", name: "Sell it to a vendor", per: it.vendor_gold, sub: "" });
+    const st = it.disenchant_id != null ? pack?.stats.get(it.disenchant_id) : null;
+    if (st && !st.unpriced) {
+      opts.push({ kind: "de", name: "Disenchant it", per: st.mean,
+        sub: `<span class="sub-line">average; one gets ${money(st.lo)} – ${money(st.hi)}: ${st.top.slice(0, 2).map(o => `${esc(o.label)} ${Math.round(o.p * 100)}%`).join(", ")}</span>` });
+    }
+    for (const o of ops) {
+      const u = recipes.find(x => Number(x.recipe_id) === Number(o.recipe_id));
+      if (!u || o.sale_value == null || !(u.quantity > 0)) continue;
+      const other = Math.max(0, (o.craft_cost ?? 0) - u.quantity * (u.unit_price ?? 0));
+      opts.push({
+        kind: "craft", name: itemLink({ item_id: o.product_item_id, name: o.product_name, quality: o.product_quality }),
+        what: o.product_name, product: o.product_item_id, prof: o.profession, cooldown: o.has_cooldown,
+        per: (o.sale_value - other) / u.quantity, other, qty: u.quantity,
+        sold: market?.byItem?.get(Number(o.product_item_id))?.[`${fl}_sold_per_day`] ?? null,
+        sub: `<span class="sub-line">${esc(o.profession)}${o.has_cooldown ? ", cooldown" : ""} · ${u.quantity} per craft · it lists at ${money(o.product_price)}${o.units_made > 1 ? ` and a craft makes ${o.units_made}` : ""}; less the cut and ${money(other)} of other reagents</span>`,
+      });
+    }
+    opts.sort((a, b) => b.per - a.per);
+    return { it, list, usual, sold, opts };
+  }
+  // A craft whose product rarely sells is worth more on paper than in your mailbox.
+  const outBadge = (o) => o.kind !== "craft" ? "" : (o.sold ?? 0) < 1 ? ' <span class="badge conf-low">rarely sells</span>'
+    : o.sold < 5 ? ' <span class="badge conf-medium">slow</span>' : "";
+  const outRated = (o) => o.kind !== "craft" || (o.sold ?? 0) >= 1;
+  const outName = (o) => o.kind === "craft" ? `Make ${o.name}` : o.name;
+
+  // ---- an item's Use it ------------------------------------------------------------
+  const useit = { item: null, n: null, mode: "held", timer: null };
+  async function drawUseIt(id) {
+    const box = document.getElementById("i-useit");
+    if (!box) return;
+    if (useit.item !== id) { useit.item = id; useit.n = null; }
+    const focused = document.activeElement?.id === "ui-n";
+    const house = mineHouse(), f = mineFaction();
+    try {
+      const w = await waysOut(house, f, id);
+      if (currentItem !== id || mineHouse() !== house) return;
+      const n = useit.n ?? held(id)?.q ?? 20, isHeld = useit.mode === "held";
+      const sellNow = w.opts.find(o => o.name === "Sell it now");
+      const best = w.opts.find(outRated);
+      const buyTop = w.opts.find(o => (o.kind === "craft" && outRated(o)) || o.kind === "de");
+      const verdict = !w.opts.length ? "<span>Nothing prices it in this house.</span>"
+        : isHeld ? `<b>${outName(best ?? w.opts[0])}</b> <span>you get ${money((best ?? w.opts[0]).per * n)} for your ${n.toLocaleString()}${sellNow && best && best !== sellNow ? `, against ${money(sellNow.per * n)} selling them now` : ""}</span>`
+        : buyTop && w.list != null && buyTop.per > w.list
+          ? `<b>Buy it to ${buyTop.kind === "de" ? "disenchant" : `make ${esc(buyTop.what)}`}, up to ${money(buyTop.per)} each</b> <span>it lists at ${money(w.list)}: ${money((buyTop.per - w.list) * n)} profit on ${n.toLocaleString()}</span>`
+          : `<span>Not worth buying to use here: nothing brings more than the ${money(w.list)} it lists at.</span>`;
+      box.innerHTML = `<h2>Use it, in the ${esc(mineArea())} auction house</h2>
+        <p class="hint">Every way to turn it into gold, best first, as what you get (after the cut). A craft counts its other reagents bought at today's prices${isHeld ? "; your stack counts at what selling it brings, not as free" : ""}.</p>
+        <div class="controls" style="margin:0">
+          <label>I have <input type="number" id="ui-n" min="1" max="99999" value="${n}" style="width:80px"></label>
+          <span class="chips" id="ui-mode" role="group" aria-label="Where it comes from">
+            <button type="button" data-v="held" aria-pressed="${isHeld}">Already have them</button><button type="button" data-v="buy" aria-pressed="${!isHeld}">Would buy them</button></span>
+          ${haveButton(id, w.it.name, false)}${!faction() ? ` <span class="mine-house"></span>` : ""}
+        </div>
+        <div class="verdict">${verdict}</div>
+        <div class="scroll"><table><thead><tr><th>Do</th><th class="num">You get, each</th><th class="num">For your ${n.toLocaleString()}</th><th class="num">Other reagents to buy</th><th class="num">Sells a day here</th></tr></thead><tbody>
+        ${w.opts.slice(0, 12).map(o => `<tr class="${o === best && isHeld ? "best-row" : ""}"><td>${outName(o)}${outBadge(o)}${o.sub}</td>
+          <td class="num">${money(o.per)}</td><td class="num">${money(o.per * n)}</td><td class="num">${o.other ? `${money(o.other)} a craft` : "–"}</td>
+          <td class="num">${o.sold == null ? "–" : o.sold < 1 ? "under 1" : Math.round(o.sold).toLocaleString()}</td></tr>`).join("")}
+        </tbody></table></div>${w.opts.length > 12 ? `<p class="hint" style="margin:6px 0 0">And ${w.opts.length - 12} more uses, each bringing less.</p>` : ""}`;
+      fillMineHouse();
+      if (focused) { const el = document.getElementById("ui-n"); el.focus(); el.setSelectionRange?.(String(n).length, String(n).length); }
+    } catch (e) { box.innerHTML = ""; showError("Use it", e); }
+  }
+  document.addEventListener("input", (ev) => {
+    if (ev.target?.id !== "ui-n") return;
+    useit.n = Math.max(1, Math.min(99999, Math.round(Number(ev.target.value) || 1)));
+    clearTimeout(useit.timer);
+    useit.timer = setTimeout(() => drawUseIt(currentItem), 300);
+  });
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest?.("#ui-mode button");
+    if (!b) return;
+    useit.mode = b.dataset.v === "buy" ? "buy" : "held";
+    drawUseIt(currentItem);
+  });
+
+  // ---- Professions: Cooldowns ------------------------------------------------------
+  // One card per cooldown (recipes sharing one, as every Alchemy transmute does, share a card),
+  // ranked by profit per cooldown; then what to do with the best one's product, and one step on
+  // when the best use of that is itself something that sells (Refined Deeprock Salt into hides).
+  function loadCooldowns() { drawCooldowns(); }
+  async function drawCooldowns() {
+    fillMineHouse();
+    const house = mineHouse(), f = mineFaction(), fl = f.toLowerCase();
+    const box = document.getElementById("cd-cards");
+    box.innerHTML = `<p class="empty span-12">Loading…</p>`;
+    try {
+      const [ops, market] = await Promise.all([run("craft", `opportunities + { where: house_id = ${house} and recipes.has_cooldown }`),
+        rulesetMarket(mineRuleset()).catch(() => null)]);
+      const priced = ops.filter(r => r.product_price != null && r.sale_value != null);
+      const ids = priced.map(r => Number(r.recipe_id));
+      const lines = ids.length ? await run("craft", `shopping_list + { where: house_id = ${house} and recipe_id ~ f'${ids.join(", ")}'; limit: 5000 }`) : [];
+      if (mineHouse() !== house) return;
+      const byRecipe = new Map();
+      for (const l of lines) { if (!byRecipe.has(l.recipe_id)) byRecipe.set(l.recipe_id, []); byRecipe.get(l.recipe_id).push(l); }
+      const groups = new Map();
+      for (const r of priced) {
+        const ls = byRecipe.get(r.recipe_id) ?? [];
+        const saving = heldSaving(ls.map(l => ({ id: l.reagent_item_id, quantity: l.quantity, unit: l.ah_price, vendor: l.buy_at === "Vendor" })), f);
+        const gross = (r.ah_cost ?? 0) + (r.vendor_cost ?? 0) * vendorFactor();
+        const cost = gross - saving, profit = r.sale_value - cost;
+        const g = r.cooldown_group ?? r.recipe_name;
+        if (!groups.has(g)) groups.set(g, []);
+        groups.get(g).push({ ...r, gross, cost, saving, profit, perDay: profit * 24 / r.cooldown_hours, lines: ls,
+          sold: market?.byItem?.get(Number(r.product_item_id))?.[`${fl}_sold_per_day`] ?? null });
+      }
+      const cards = [...groups.entries()].map(([g, rs]) => ({ g, rs: rs.sort((a, b) => b.profit - a.profit) }))
+        .sort((a, b) => b.rs[0].profit - a.rs[0].profit);
+      box.innerHTML = cards.map(({ g, rs }) => cooldownCard(g, rs)).join("") || `<p class="empty span-12">No cooldown recipe is priced in this house.</p>`;
+      for (const { rs } of cards) if (rs[0].profit > 0) fillThen(house, f, rs[0].product_item_id, rs[0].product_name, 0);
+    } catch (e) { box.innerHTML = ""; showError("Professions: Cooldowns", e); }
+  }
+  function cooldownCard(g, rs) {
+    const best = rs[0], shared = rs.length > 1;
+    const every = best.cooldown_hours >= 36 ? `every ${Math.round(best.cooldown_hours / 24 * 10) / 10} days` : `every ${Math.round(best.cooldown_hours)} hours`;
+    // The reagent a cooldown leans on: the costliest bought line. Buying it still pays below this.
+    const key = best.lines.filter(l => l.buy_at !== "Vendor" && l.ah_price != null)
+      .reduce((a, l) => (a == null || l.ah_price * l.quantity > a.ah_price * a.quantity ? l : a), null);
+    const breakEven = key ? (best.sale_value - (best.gross - key.quantity * key.ah_price)) / key.quantity : null;
+    return `<div class="card span-12">
+      <h2>${esc(shared ? g : best.recipe_name)}</h2>
+      <p class="hint">${esc(best.profession)} · ${every}${shared ? `, shared by ${rs.length} recipes: making one starts it for all` : ""}</p>
+      <div class="verdict">${best.profit > 0
+        ? `<b>${shared ? `${esc(best.recipe_name)}, and sell the ${esc(best.product_name)}` : `Make it and sell the ${esc(best.product_name)}`}</b> <span>${money(best.profit)} profit per cooldown</span>`
+        : "<span>No use of this cooldown makes a profit here today.</span>"}</div>
+      <div class="scroll"><table><thead><tr><th>${shared ? "Recipe" : "Craft"}</th><th class="num">Inputs cost</th><th class="num">Lists at</th><th class="num">You get</th><th class="num">Profit per cooldown</th><th class="num">Sells a day here</th></tr></thead><tbody>
+      ${rs.map((r, i) => `<tr class="${i === 0 && r.profit > 0 ? "best-row" : ""}"><td>${esc(r.recipe_name)}${r.saving > 0 ? '<span class="sub-line">inputs you hold count at what selling them brings</span>' : ""}</td>
+        <td class="num">${money(r.cost)}</td><td class="num">${money(r.product_price)}${r.units_made > 1 ? `<span class="sub-line">each, and it makes ${r.units_made}</span>` : ""}</td>
+        <td class="num">${money(r.sale_value)}</td><td class="num">${signedMoney(r.profit)}</td>
+        <td class="num">${r.sold == null ? "–" : r.sold < 1 ? '<span class="warn">under 1</span>' : Math.round(r.sold).toLocaleString()}</td></tr>`).join("")}
+      </tbody></table></div>
+      ${key && breakEven > 0 && best.profit > 0 ? `<p class="hint" style="margin:8px 0 0">Buying ${esc(key.reagent_name)} for this pays up to ${money(breakEven)} each; it lists at ${money(key.ah_price)}.</p>` : ""}
+      <div data-then="${Number(best.product_item_id)}"></div></div>`;
+  }
+  async function fillThen(house, f, id, name, depth) {
+    const el = document.querySelector(`[data-then="${Number(id)}"]`);
+    if (!el) return;
+    try {
+      const w = await waysOut(house, f, id);
+      if (mineHouse() !== house) return;
+      const top = w.opts.slice(0, 5), best = w.opts.find(outRated);
+      el.innerHTML = `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:14px 0 4px">Then: sell the ${esc(name)}, or use it?</h3>
+        <div class="scroll"><table><thead><tr><th>Do</th><th class="num">You get, each</th><th class="num">Sells a day here</th></tr></thead><tbody>
+        ${top.map(o => `<tr class="${o === best ? "best-row" : ""}"><td>${outName(o)}${outBadge(o)}${o.sub}</td><td class="num">${money(o.per)}</td>
+          <td class="num">${o.sold == null ? "–" : o.sold < 1 ? "under 1" : Math.round(o.sold).toLocaleString()}</td></tr>`).join("")}
+        </tbody></table></div>${best?.kind === "craft" ? `<div data-then="${Number(best.product)}"></div>` : ""}`;
+      // One step on when the best use is a craft whose product sells steadily itself.
+      if (depth < 1 && best?.kind === "craft" && (best.sold ?? 0) >= 20 && best.product !== id) fillThen(house, f, best.product, best.what, depth + 1);
+    } catch { el.innerHTML = ""; }
+  }
+
+  // ---- Professions: Gather ------------------------------------------------------
+  const gather = { prof: store.get("gprof", "Leather"), rate: Number(store.get("grate", "40")) || 40, data: null };
+  if (!["Leather", "Herb", "Metal & Stone"].includes(gather.prof)) gather.prof = "Leather";
+  function loadGather() {
+    document.getElementById("ga-prof").addEventListener("click", (ev) => {
+      const v = ev.target?.dataset?.v;
+      if (!["Leather", "Herb", "Metal & Stone"].includes(v)) return;
+      gather.prof = v; store.set("gprof", v); drawGather(true);
+    });
+    const rate = document.getElementById("ga-rate");
+    rate.value = gather.rate;
+    rate.addEventListener("input", () => {
+      gather.rate = Math.max(1, Math.min(2000, Math.round(Number(rate.value) || 1)));
+      store.set("grate", String(gather.rate)); drawGather(true);
+    });
+    drawGather();
+  }
+  async function drawGather(quick) {
+    fillMineHouse(); setChips("ga-prof", gather.prof);
+    const house = mineHouse(), f = mineFaction(), fl = f.toLowerCase();
+    const tbody = document.querySelector("#t-gather tbody");
+    if (!quick || gather.data?.house !== house) {
+      tbody.innerHTML = `<tr><td colspan="9" class="empty">Loading…</td></tr>`;
+      try {
+        const [rows, made, market] = await Promise.all([run("latest", `gatherables + { where: house_id = ${house} }`),
+          run("craft", `opportunities + { where: house_id = ${house} }`), rulesetMarket(mineRuleset())]);
+        if (mineHouse() !== house) return;
+        gather.data = { house, rows, made, market: market.byItem };
+      } catch (e) { tbody.innerHTML = ""; showError("Professions: Gather", e); return; }
+    }
+    const { rows, made, market } = gather.data;
+    const crafted = new Set(made.map(r => Number(r.product_item_id)));
+    const list = rows.filter(r => r.item_subclass === gather.prof && !crafted.has(Number(r.item_id))).map(r => {
+      const m = market.get(Number(r.item_id)), usual = m?.stock?.[fl]?.p10 ?? r.p10_price, sold = m?.[`${fl}_sold_per_day`] ?? 0;
+      return { ...r, usual, sold, hour: youGet(usual, f) * gather.rate, share: sold > 0 ? gather.rate / sold : 1 };
+    }).sort((a, b) => b.hour - a.hour);
+    tbody.innerHTML = list.map((r, i) => `<tr class="${i === 0 ? "best-row" : ""}"><td>${itemLink(r)}${r.share > 0.1 ? '<span class="sub-line warn">Selling this much will likely drive the price down: spread it over several days or houses.</span>' : ""}</td>
+      <td class="num">${money(r.p10_price)}</td><td class="num">${money(r.usual)}</td>${trendCell(mineArea(), r.item_id)}
+      <td class="num">${(r.quantity_listed ?? 0).toLocaleString()}</td><td class="num">${Math.round(r.sold).toLocaleString()}</td>
+      <td class="num ${r.share > 0.1 ? "warn" : ""}">${pctText(r.share)}</td><td class="num"><b>${money(r.hour)}</b></td>
+      <td>${haveButton(r.item_id, r.name, true)}</td></tr>`).join("") || `<tr><td colspan="9" class="empty">Nothing of this kind is listed here.</td></tr>`;
+    loadTrends(list.map(r => [mineArea(), r.item_id]));
+    document.getElementById("ga-hint").textContent = `${{ Leather: "Skins, hides, leather and scales", Herb: "Herbs", "Metal & Stone": "Ore and stone" }[gather.prof]} in the ${mineArea()} auction house, ranked by what an hour at your rate gets you: the usual list price (the week's median of each day's middle hour), less the cut, times your rate.`;
+    document.getElementById("ga-note").textContent = "Which of these you can gather depends on your skill and where you farm; the app doesn't know node or skinning levels. \"House sells a day\" is everyone's sales here, from listings that disappear between snapshots; \"Your hour vs a day's sales\" is one hour of your farming as a share of it.";
+    const smelt = document.getElementById("ga-smelt");
+    smelt.hidden = gather.prof !== "Metal & Stone";
+    if (!smelt.hidden) {
+      const bars = made.filter(r => r.profession === "Mining" && r.sale_value != null && r.craft_cost > 0 && r.product_item_id != null).map(r => {
+        const oreGet = r.craft_cost * (1 - cutOf(f));
+        return { ...r, oreGet, adds: r.sale_value - oreGet, sold: market.get(Number(r.product_item_id))?.[`${fl}_sold_per_day`] ?? 0 };
+      }).sort((a, b) => b.adds - a.adds);
+      document.querySelector("#t-smelt tbody").innerHTML = bars.map(r => `<tr><td>${esc(r.recipe_name)}</td><td class="num">${money(r.oreGet)}</td>
+        <td class="num">${money(r.sale_value)}<span class="sub-line">${r.units_made > 1 ? `${r.units_made} bars` : "1 bar"}, lists at ${money(r.product_price)} each</span></td>
+        <td class="num">${signedMoney(r.adds)}</td><td class="num">${Math.round(r.sold).toLocaleString()}</td></tr>`).join("")
+        || `<tr><td colspan="5" class="empty">No smelting recipe is priced here.</td></tr>`;
+    }
+  }
+
+  // ---- Level: what you make disenchanted, when that brings more than a vendor -------
+  // The route's house's average disenchant per product (you get), filled when Level loads.
+  async function levelDisenchant(recipes) {
+    const ids = [...new Set(recipes.map(r => Number(r.product_item_id)).filter(Boolean))];
+    const house = HOUSES[levelRuleset()]?.[levelFaction()];
+    if (!ids.length || !house) return new Map();
+    const [rows, pack] = await Promise.all([run("items", `{ where: ${itemsIn(ids)} and disenchant_id is not null; select: item_id, disenchant_id; limit: 20000 }`),
+      dePack(house, levelFaction())]);
+    const out = new Map();
+    for (const r of rows) { const st = pack.stats.get(r.disenchant_id); if (st && !st.unpriced) out.set(Number(r.item_id), st.mean); }
+    return out;
+  }
 
   // ---- boot ---------------------------------------------------------------
   (async () => {
