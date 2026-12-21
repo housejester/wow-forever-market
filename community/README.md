@@ -43,8 +43,8 @@ also reloads TradeSkillMaster's data, the recipes, the calendar and the dungeon 
 every table and step; its `scripts/copy_database.py` copied the history collected before this package came here.
 
 The package also materializes two daily summaries of those tables, `daily_prices` and `daily_sales` (`#(materialize)`
-in `wow.malloy`), which Publisher rebuilds every hour at 40 past (the `schedule` in `publisher.json`). A week's prices
-and sales, and the 7-day sparklines, read them instead of every hourly row.
+in `wow.malloy`), refreshed every hour (their `freshness.window`). A week's prices and sales, and the 7-day sparklines,
+read them instead of every hourly row.
 
 ## The card
 

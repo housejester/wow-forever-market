@@ -1,9 +1,8 @@
 {
   "name": "wow-forever-market",
-  "version": "0.30.4",
+  "version": "0.31.0",
   "description": "WoW: Forever's US auction houses, every hour: what sells, what to craft, how to level a profession, where to farm and which cross-faction trades pay. Listings from Blizzard's Battle.net API, with TradeSkillMaster's sale signals, Forever AH's earlier history and Forever's own dungeon loot.",
   "materialization": {
-    "scope": "version",
-    "schedule": "40 * * * *"
+    "scope": "package"
   }
 }

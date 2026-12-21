@@ -76,7 +76,10 @@ compacts the lake. With cron, every 15 minutes:
 
 ```
 */15 * * * * cd /path/to/wow-forever-market && python3 scripts/sync.py --local ~/wow-forever-lake --out ~/wow-forever-lake/sync/run >> ~/wow-forever-lake/sync.log 2>&1
+40 * * * * curl -s -X POST -H 'content-type: application/json' -d '{}' http://localhost:4000/api/v0/environments/local/packages/wow-forever-market/materializations > /dev/null
 ```
+
+The second line rebuilds the daily summaries every hour (see Serve it).
 
 ## 4. Serve it
 
@@ -92,10 +95,11 @@ start downloads the Publisher. Then open
 <http://localhost:4000/environments/local/packages/wow-forever-market/index.html>
 
 - **The daily summaries.** `daily_prices` and `daily_sales` (`#(materialize)` in `wow.malloy`) are
-  built into the lake by the Publisher, every hour at 40 past (the `schedule` in `publisher.json`;
-  `local_publisher.py` turns the Publisher's scheduler on). Until the first build, their views
-  are answered from the hourly tables, which is slower once the lake holds weeks of history. To
-  build now:
+  built into the lake by the Publisher when asked: the second cron line above asks every hour. On
+  Credible their freshness window brings the same hourly refresh; the standalone Publisher's own
+  scheduler runs only cron schedules, which this package doesn't declare. Until the first build,
+  their views are answered from the hourly tables, which is slower once the lake holds weeks of
+  history. To build now:
 
   ```
   curl -X POST -H 'content-type: application/json' -d '{}' \

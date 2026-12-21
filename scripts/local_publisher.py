@@ -8,9 +8,9 @@ DIR as its root, in the foreground (Ctrl-C stops it):
   python scripts/local_publisher.py --lake ~/wow-forever-lake
   # the app: http://localhost:4000/environments/local/packages/wow-forever-market/index.html
 
-The Publisher keeps its own state in DIR too (publisher.db, publisher_data/). Its
-materialization scheduler is on, so the package's schedule (publisher.json) rebuilds the daily
-summaries every hour. --config-only writes the config and prints the command instead.
+The Publisher keeps its own state in DIR too (publisher.db, publisher_data/). The daily
+summaries are built when asked (POST .../materializations; LOCAL.md's cron line asks hourly).
+--config-only writes the config and prints the command instead.
 Needs Node.js (npx); the first start downloads the Publisher.
 """
 
@@ -61,7 +61,7 @@ def main():
         raise SystemExit(f"{data_path(lake)} does not exist: run scripts/sync.py --local {lake} --daily first")
     cfg = lake / "publisher.config.json"
     cfg.write_text(json.dumps(config(lake), indent=2) + "\n")
-    env = {"PUBLISHER_MATERIALIZATION_SCHEDULER_ENABLED": "true"}
+    env = {}
     # MCP on the port 40 above, as cred dev does, so two Publishers on one machine don't collide on 4040.
     # --watch-env serves the package from this checkout in place and reloads it on save. Without it
     # the Publisher publishes the package at startup as the immutable version publisher.json
@@ -71,7 +71,7 @@ def main():
     print(f"wrote {cfg}")
     print(f"the app: http://localhost:{args.port}/environments/local/packages/wow-forever-market/index.html")
     if args.config_only:
-        print(" ".join(f"{k}={v}" for k, v in env.items()), shlex.join(cmd))
+        print(shlex.join(cmd))
         return
     os.execvpe("npx", cmd, {**os.environ, **env})
 
