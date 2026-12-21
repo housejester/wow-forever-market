@@ -100,6 +100,13 @@
   nav button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted);
                padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; }
   nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  /* On a narrow screen the tab rows scroll sideways rather than wrap. Professions' own tabs sit
+     under the main row, smaller, while one of them is open. */
+  nav { overflow-x: auto; scrollbar-width: thin; }
+  nav button { flex: none; white-space: nowrap; }
+  #subnav { border-bottom: 0; margin-top: 2px; }
+  #subnav button { font-size: 13px; padding-top: 4px; padding-bottom: 4px; }
+  #subnav button[aria-selected="true"] { background: none; color: var(--accent); border-bottom-color: var(--accent); border-radius: 0; text-shadow: none; }
   main { padding-top: 16px; padding-bottom: 32px; }
   section[hidden] { display: none; }
   .controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 14px; }
@@ -270,17 +277,20 @@
       <option value="tome">Tome</option><option value="faction">Faction</option><option value="plain">Plain</option></select></label>
     <span class="hint" style="margin:0">Apply to every tab (one house when both are set). TradeSkillMaster's sales figures are region-wide.</span>
   </div>
-  <nav role="tablist">
+  <nav role="tablist" id="topnav" aria-label="Sections">
     <button role="tab" aria-selected="true" data-tab="market">Market</button>
     <button role="tab" aria-selected="false" data-tab="item">Item lookup</button>
     <button role="tab" aria-selected="false" data-tab="events">Events</button>
-    <button role="tab" aria-selected="false" data-tab="crafting">Professions: Earn</button>
-    <button role="tab" aria-selected="false" data-tab="leveling">Professions: Level</button>
-    <button role="tab" aria-selected="false" data-tab="cooldowns">Professions: Cooldowns</button>
-    <button role="tab" aria-selected="false" data-tab="gather">Professions: Gather</button>
-    <button role="tab" aria-selected="false" data-tab="disenchant">Disenchant</button>
+    <button role="tab" aria-selected="false" data-tab="professions">Professions</button>
     <button role="tab" aria-selected="false" data-tab="farming">Dungeons</button>
     <button role="tab" aria-selected="false" data-tab="factions">Cross-faction</button>
+  </nav>
+  <nav role="tablist" id="subnav" aria-label="Professions" hidden>
+    <button role="tab" aria-selected="false" data-tab="crafting">Earn</button>
+    <button role="tab" aria-selected="false" data-tab="leveling">Level</button>
+    <button role="tab" aria-selected="false" data-tab="cooldowns">Cooldowns</button>
+    <button role="tab" aria-selected="false" data-tab="gather">Gather</button>
+    <button role="tab" aria-selected="false" data-tab="disenchant">Disenchant</button>
     <button role="tab" aria-selected="false" data-tab="stash">What I have</button>
   </nav>
 </header>
@@ -459,7 +469,7 @@
     <div class="grid">
       <div class="card kpi span-4"><div class="label" id="k-lcost-label">Reagents to buy</div><div class="value" id="k-lcost">–</div><div class="note" id="k-lcost-n"></div></div>
       <div class="card kpi span-4"><div class="label">Crafts</div><div class="value" id="k-lcrafts">–</div><div class="note" id="k-lcrafts-n">expected; luck varies in yellow and green</div></div>
-      <div class="card kpi span-4"><div class="label">Vendor discounts</div><div class="value" id="k-ldisc">–</div><div class="note">set on the Professions: Earn tab</div></div>
+      <div class="card kpi span-4"><div class="label">Vendor discounts</div><div class="value" id="k-ldisc">–</div><div class="note">set on Earn, under Professions</div></div>
       <div class="card span-12">
         <h2>Route at today's prices</h2>
         <p class="hint" id="l-hint">At each skill point, the craft with the lowest expected cost per point: its reagents at this house's prices now, divided by the chance of a point (certain below yellow, falling to zero at gray), plus a share of what learning it costs. Cheapest also counts a few copper per craft, so it never grinds a green recipe for a copper saved; Fewest crafts counts 5 gold per craft, so it keeps to orange and yellow. In those two, selling what you make is not part of the choice: it shows as what comes back. Sell as you go chooses on cost after selling: products go to the auction house up to this house's share of the region's sales (TradeSkillMaster's sales a day, over 12 houses) for the days you set, the rest to a vendor; a recipe that sells for more than it costs counts as free, never as a reason for more crafts. Each recipe counts from the skill its trainer or pattern requires. A recipe with a cooldown (Mooncloth, transmutes) is made once per cooldown, at the point where it saves the most, if it saves anything. Trainers, vendors and their fees are Classic Era's (CMaNGOS), moved to Forever's skill ranges.</p>
@@ -657,13 +667,25 @@
 
   // ---- tabs and item links ------------------------------------------------
   const loaded = {};
+  // Professions' tabs sit under one main tab, which reopens the last one used.
+  const PROFESSION_TABS = ["crafting", "leveling", "cooldowns", "gather", "disenchant", "stash"];
   function showTab(tab) {
-    for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    if (tab === "professions") {
+      let last = "crafting";
+      try { last = localStorage.getItem("craft.profsub") || "crafting"; } catch { /* private window */ }
+      tab = PROFESSION_TABS.includes(last) ? last : "crafting";
+    }
+    const main = PROFESSION_TABS.includes(tab) ? "professions" : tab;
+    for (const b of document.querySelectorAll("#topnav button")) b.setAttribute("aria-selected", String(b.dataset.tab === main));
+    const sub = document.getElementById("subnav");
+    sub.hidden = main !== "professions";
+    for (const b of sub.querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    if (main === "professions") { try { localStorage.setItem("craft.profsub", tab); } catch { /* private window */ } }
     for (const s of document.querySelectorAll("main section")) s.hidden = s.id !== `tab-${tab}`;
     if (!loaded[tab]) { loaded[tab] = true; ({ factions: loadFactions, events: loadEvents, crafting: loadCrafting, leveling: loadLeveling, farming: loadFarming,
       cooldowns: loadCooldowns, gather: loadGather, disenchant: loadDisenchant, stash: loadStash }[tab])?.(); }
   }
-  document.querySelector("nav").addEventListener("click", (ev) => { const t = ev.target?.dataset?.tab; if (t) showTab(t); });
+  for (const id of ["topnav", "subnav"]) document.getElementById(id).addEventListener("click", (ev) => { const t = ev.target?.dataset?.tab; if (t) showTab(t); });
   document.addEventListener("click", (ev) => {
     const a = ev.target.closest?.("a.item");
     if (!a) return;
