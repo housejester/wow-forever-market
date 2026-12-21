@@ -36,6 +36,9 @@ or --daily), also
   7. rebuilds the world event calendar from the game client's (calendar)
   8. reloads Forever's dungeon loot as EG Link players recorded it (forever_mobs,
      forever_drops; scripts/forever_loot.py, Efficient Games' data, CC BY 4.0)
+  9. reloads the cooldowns players report where the game client's are wrong (cooldowns, from
+     cooldowns.csv) and what each item disenchants into (item_disenchant, disenchant_outcomes;
+     scripts/disenchant.py, CMaNGOS classic-db)
 
 Where: CRED_ORG and CRED_ENV (default jimmeh / wow-forever), CRED_CELL (default
 staging). Auth: CRED_TOKEN (a group access token), else `cred token`.
@@ -62,6 +65,7 @@ import duckdb
 
 import bnet
 import collect
+import disenchant
 import dungeons
 import events
 import forever_loot
@@ -325,8 +329,11 @@ def run_daily(cred: Credible, region: str, at, out: pathlib.Path) -> None:
     con.execute(f"copy (select * from read_csv('{REPO / 'houses.csv'}', header=true)) to '{out / 'houses.parquet'}' (format parquet)")
     con.execute(f"""copy (select cast(day as date) as event_date, kind, title, url, cast(items as varchar) as items
                          from read_csv_auto('{REPO / 'events.csv'}', header=true, all_varchar=true)) to '{out / 'events.parquet'}' (format parquet)""")
+    con.execute(f"""copy (select recipe_name, cast(cooldown_hours as double) as cooldown_hours, cooldown_group, source
+                         from read_csv('{REPO / 'cooldowns.csv'}', header=true, all_varchar=true)) to '{out / 'cooldowns.parquet'}' (format parquet)""")
     replace(cred, "houses", out / "houses.parquet")
     replace(cred, "events", out / "events.parquet")
+    replace(cred, "cooldowns", out / "cooldowns.parquet")
     refresh_recipes(cred, region, out)
     replace(cred, "calendar", events.calendar(out / "calendar.parquet", at.date()))
     try:   # Forever's dungeon loot from EG Link players: a day's new kills; never stops a sync
@@ -337,6 +344,12 @@ def run_daily(cred: Credible, region: str, at, out: pathlib.Path) -> None:
         replace(cred, "forever_drops", fd)
     except Exception as e:
         print(f"forever_loot: skipped ({str(e)[:200]})")
+    try:   # disenchant odds: static, rebuilt from the pinned dump (a second); never stops a sync
+        items_de, outcomes_de = disenchant.disenchant(out / "disenchant")
+        replace(cred, "item_disenchant", items_de)
+        replace(cred, "disenchant_outcomes", outcomes_de)
+    except Exception as e:
+        print(f"disenchant: skipped ({str(e)[:200]})")
 
 
 if __name__ == "__main__":

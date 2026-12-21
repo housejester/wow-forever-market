@@ -20,6 +20,7 @@ scripts/vendor_prices.py    vendor_reagents.csv to item ids and vendor prices
 scripts/recipe_sources.py   who trains each recipe or sells its pattern, and what events' quests ask for (CMaNGOS)
 scripts/events.py           the world event calendar, from the game client
 scripts/dungeons.py         each dungeon's creatures, gold and loot per run, from CMaNGOS
+scripts/disenchant.py       every result a disenchant can have, with its odds, from CMaNGOS
 scripts/sales.py            sales estimated from listings that disappear between snapshots
 scripts/credible.py         a small client for Credible's table and load API
 scripts/backfill.py         one-time Forever AH backfill of daily history (Nov 23-29, 2026)
@@ -44,6 +45,12 @@ Blizzard's API does not say which ruleset an auction house belongs to (the rules
 in the path is ignored). `houses.csv` records it: labeled once on 2026-11-30 by
 matching each house's lowest buyouts against TradeSkillMaster's per-ruleset files
 (32-74% exact matches for the right house, 4% or less for any other).
+
+The game client's spell tables give some cooldowns Forever does not run: they put the elemental
+transmutes at a day and the metal ones at an hour, where on Forever every Alchemy transmute but
+Iron to Gold and Mithril to Truesilver shares one 2-day cooldown, and those two have a day each.
+`cooldowns.csv` records what players report, and the daily sync loads it (`cooldowns`) over the
+client's numbers. Add a line when a cooldown is wrong.
 
 The Ruleset and Faction pickers apply to every tab: a ruleset's houses combined, or,
 with a faction, one auction house (the model's `area`: "Normal" or "Normal · Horde").
