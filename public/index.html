@@ -2992,14 +2992,21 @@
         sub: `<span class="sub-line">${esc(o.profession)}${o.has_cooldown ? ", cooldown" : ""} · ${u.quantity} per craft · it lists at ${money(o.product_price)}${o.units_made > 1 ? ` and a craft makes ${o.units_made}` : ""}; less the cut and ${money(other)} of other reagents</span>`,
       });
     }
+    // What actually sells comes first, best first; crafts whose product rarely sells (worth more
+    // on paper: Cloak of Earth and Sky over Mooncloth Bag) follow in their own group.
     opts.sort((a, b) => b.per - a.per);
-    return { it, list, usual, sold, opts };
+    const sells = opts.filter(o => outRated(o)), paper = opts.filter(o => !outRated(o));
+    return { it, list, usual, sold, opts: [...sells, ...paper], sells, paper };
   }
   // A craft whose product rarely sells is worth more on paper than in your mailbox.
   const outBadge = (o) => o.kind !== "craft" ? "" : (o.sold ?? 0) < 1 ? ' <span class="badge conf-low">rarely sells</span>'
     : o.sold < 5 ? ' <span class="badge conf-medium">slow</span>' : "";
   const outRated = (o) => o.kind !== "craft" || (o.sold ?? 0) >= 1;
   const outName = (o) => o.kind === "craft" ? `Make ${o.name}` : o.name;
+
+  const outRows = (list, best, isHeld, n) => list.map(o => `<tr class="${o === best && isHeld ? "best-row" : ""}"><td>${outName(o)}${outBadge(o)}${o.sub}</td>
+    <td class="num">${money(o.per)}</td><td class="num">${money(o.per * n)}</td><td class="num">${o.other ? `${money(o.other)} a craft` : "–"}</td>
+    <td class="num">${o.sold == null ? "–" : o.sold < 1 ? "under 1" : Math.round(o.sold).toLocaleString()}</td></tr>`).join("");
 
   // ---- an item's Use it ------------------------------------------------------------
   const useit = { item: null, n: null, mode: "held", timer: null };
@@ -3031,10 +3038,9 @@
         </div>
         <div class="verdict">${verdict}</div>
         <div class="scroll"><table><thead><tr><th>Do</th><th class="num">You get, each</th><th class="num">For your ${n.toLocaleString()}</th><th class="num">Other reagents to buy</th><th class="num">Sells a day here</th></tr></thead><tbody>
-        ${w.opts.slice(0, 12).map(o => `<tr class="${o === best && isHeld ? "best-row" : ""}"><td>${outName(o)}${outBadge(o)}${o.sub}</td>
-          <td class="num">${money(o.per)}</td><td class="num">${money(o.per * n)}</td><td class="num">${o.other ? `${money(o.other)} a craft` : "–"}</td>
-          <td class="num">${o.sold == null ? "–" : o.sold < 1 ? "under 1" : Math.round(o.sold).toLocaleString()}</td></tr>`).join("")}
-        </tbody></table></div>${w.opts.length > 12 ? `<p class="hint" style="margin:6px 0 0">And ${w.opts.length - 12} more uses, each bringing less.</p>` : ""}`;
+        ${outRows(w.sells.slice(0, 10), best, isHeld, n)}
+        ${w.paper.length ? `<tr><td colspan="5" class="hint" style="padding-top:10px">Worth more on paper, but they rarely sell here:</td></tr>${outRows(w.paper.slice(0, 4), null, isHeld, n)}` : ""}
+        </tbody></table></div>${w.sells.length > 10 || w.paper.length > 4 ? `<p class="hint" style="margin:6px 0 0">And ${Math.max(0, w.sells.length - 10) + Math.max(0, w.paper.length - 4)} more uses, each bringing less.</p>` : ""}`;
       fillMineHouse();
       if (focused) { const el = document.getElementById("ui-n"); el.focus(); el.setSelectionRange?.(String(n).length, String(n).length); }
     } catch (e) { box.innerHTML = ""; showError("Use it", e); }
@@ -3116,11 +3122,13 @@
     try {
       const w = await waysOut(house, f, id);
       if (mineHouse() !== house) return;
-      const top = w.opts.slice(0, 5), best = w.opts.find(outRated);
+      const best = w.sells[0];
+      const row = (o) => `<tr class="${o === best ? "best-row" : ""}"><td>${outName(o)}${outBadge(o)}${o.sub}</td><td class="num">${money(o.per)}</td>
+          <td class="num">${o.sold == null ? "–" : o.sold < 1 ? "under 1" : Math.round(o.sold).toLocaleString()}</td></tr>`;
       el.innerHTML = `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:14px 0 4px">Then: sell the ${esc(name)}, or use it?</h3>
         <div class="scroll"><table><thead><tr><th>Do</th><th class="num">You get, each</th><th class="num">Sells a day here</th></tr></thead><tbody>
-        ${top.map(o => `<tr class="${o === best ? "best-row" : ""}"><td>${outName(o)}${outBadge(o)}${o.sub}</td><td class="num">${money(o.per)}</td>
-          <td class="num">${o.sold == null ? "–" : o.sold < 1 ? "under 1" : Math.round(o.sold).toLocaleString()}</td></tr>`).join("")}
+        ${[...w.sells.filter(o => o.kind !== "craft"), ...w.sells.filter(o => o.kind === "craft").slice(0, 5)].sort((a, b) => b.per - a.per).map(row).join("")}
+        ${w.paper.length ? `<tr><td colspan="3" class="hint" style="padding-top:10px">Worth more on paper, but they rarely sell here:</td></tr>${w.paper.slice(0, 2).map(row).join("")}` : ""}
         </tbody></table></div>${best?.kind === "craft" ? `<div data-then="${Number(best.product)}"></div>` : ""}`;
       // One step on when the best use is a craft whose product sells steadily itself.
       if (depth < 1 && best?.kind === "craft" && (best.sold ?? 0) >= 20 && best.product !== id) fillThen(house, f, best.product, best.what, depth + 1);
