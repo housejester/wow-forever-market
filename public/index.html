@@ -1197,7 +1197,7 @@
     const other = home === "Horde" ? "Alliance" : "Horde";
     const hk = home?.toLowerCase(), ok = other.toLowerCase();
     const empty = (msg, cols) => `<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
-    document.getElementById("x-a-home").textContent = home ? `Lists at in ${home}` : "Lists at home";
+    document.getElementById("x-a-home").textContent = home ? `${home} lists at` : "Lists at home";
     document.getElementById("x-a-sold").textContent = home ? `${home} sells a day` : "Home sells a day";
     document.getElementById("x-b-home").textContent = home ? `Buy in ${home}` : "Buy at home";
     document.getElementById("x-a-hint").textContent = home
