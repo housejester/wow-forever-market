@@ -326,12 +326,12 @@
       <div class="card span-6">
         <h2>Biggest risers, 7 days</h2>
         <p class="hint" id="m-hint"></p>
-        <table id="t-risers" class="movers"><thead><tr><th>Item</th><th class="num">7 days ago</th><th class="num">Now</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
+        <table id="t-risers" class="movers"><thead><tr><th>Item</th><th class="num">Listed at 7 days ago</th><th class="num">Lists at now</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
       </div>
       <div class="card span-6">
         <h2>Biggest fallers, 7 days</h2>
         <p class="hint">Same measure, falling.</p>
-        <table id="t-fallers" class="movers"><thead><tr><th>Item</th><th class="num">7 days ago</th><th class="num">Now</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
+        <table id="t-fallers" class="movers"><thead><tr><th>Item</th><th class="num">Listed at 7 days ago</th><th class="num">Lists at now</th><th class="num">Change</th></tr></thead><tbody></tbody></table>
       </div>
 
       <div class="card span-12">
@@ -365,7 +365,7 @@
       <div class="card span-12">
         <h2 id="x-a-title">Buy in Blackwater, sell at home</h2>
         <p class="hint" id="x-a-hint"></p>
-        <div class="scroll"><table id="t-xa"><thead><tr><th>Item</th><th class="num">Buy in Blackwater</th><th class="num" id="x-a-home">Sell at home</th>
+        <div class="scroll"><table id="t-xa"><thead><tr><th>Item</th><th class="num">Buy in Blackwater</th><th class="num" id="x-a-home">Lists at home</th>
           <th class="num">Profit each</th><th class="num" id="x-a-sold">Home sells a day</th><th class="num">Gold a day</th><th class="num" title="Its typical price each day for the last week, in the house you sell in">7 days</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card span-12">
@@ -377,7 +377,7 @@
       <div class="card span-12">
         <h2 id="x-c-title">With an alt or friend on the other side</h2>
         <p class="hint" id="x-c-hint"></p>
-        <div class="scroll"><table id="t-xc"><thead><tr><th>Item</th><th class="num">Buy</th><th class="num">Sell</th>
+        <div class="scroll"><table id="t-xc"><thead><tr><th>Item</th><th class="num">Buy at</th><th class="num">Lists at there</th>
           <th class="num" title="After both cuts: the selling house's 5% and Blackwater's 15% on the handoff">Profit each</th><th class="num">Sells a day</th><th class="num">Gold a day</th><th class="num" title="Its typical price each day for the last week, in the house you sell in">7 days</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="span-12"><h2 style="font:700 16px var(--head);color:var(--head-ink);margin:8px 0 0">Alliance against Horde</h2></div>
@@ -474,12 +474,12 @@
       <div class="card span-12">
         <h2>Route at today's prices</h2>
         <p class="hint" id="l-hint">At each skill point, the craft with the lowest expected cost per point: its reagents at this house's prices now, divided by the chance of a point (certain below yellow, falling to zero at gray), plus a share of what learning it costs. Cheapest also counts a few copper per craft, so it never grinds a green recipe for a copper saved; Fewest crafts counts 5 gold per craft, so it keeps to orange and yellow. In those two, selling what you make is not part of the choice: it shows as what comes back. Sell as you go chooses on cost after selling: products go to the auction house up to this house's share of the region's sales (TradeSkillMaster's sales a day, over 12 houses) for the days you set, the rest to a vendor; a recipe that sells for more than it costs counts as free, never as a reason for more crafts. Each recipe counts from the skill its trainer or pattern requires. A recipe with a cooldown (Mooncloth, transmutes) is made once per cooldown, at the point where it saves the most, if it saves anything. Trainers, vendors and their fees are Classic Era's (CMaNGOS), moved to Forever's skill ranges.</p>
-        <div class="scroll"><table id="t-route"><thead><tr><th>Skill</th><th>Craft</th><th>Learn</th><th class="num">Crafts</th><th class="num">Each</th><th class="num">Step cost</th></tr></thead><tbody></tbody></table></div>
+        <div class="scroll"><table id="t-route"><thead><tr><th>Skill</th><th>Craft</th><th>Learn</th><th class="num">Crafts</th><th class="num">Costs each</th><th class="num">Step cost</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card span-12">
         <h2>Shopping list for the whole route</h2>
         <p class="hint">Every reagent the route uses, at this house's prices now. A large order climbs past the 10th-percentile price; red means fewer are on the auction house than the route needs.</p>
-        <div class="scroll"><table id="t-route-shop"><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody></tbody></table></div>
+        <div class="scroll"><table id="t-route-shop"><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Pay each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody></tbody></table></div>
       </div>
     </div>
   </section>
@@ -859,7 +859,7 @@
             <p class="hint">${esc([it.item_class, it.item_subclass].filter(Boolean).join(" · "))}${it.item_level ? ` · item level ${it.item_level}` : ""}${it.required_level ? ` · requires level ${it.required_level}` : ""}${it.vendor_gold ? ` · vendors for ${money(it.vendor_gold)}` : ""}
               · <a href="https://www.wowhead.com/forever/item=${id}" target="_blank" rel="noopener">Wowhead</a></p>
           </div>
-          <div class="card kpi span-3"><div class="label">Median price</div><div class="value">${money(last?.median_price)}</div><div class="note">${last ? `on ${String(last.price_date).slice(0, 10)}` : "not listed"}</div></div>
+          <div class="card kpi span-3"><div class="label">Median list price</div><div class="value">${money(last?.median_price)}</div><div class="note">${last ? `on ${String(last.price_date).slice(0, 10)}` : "not listed"}</div></div>
           <div class="card kpi span-3"><div class="label">Change over 7 days</div><div class="value">${weekAgo && last ? signedPct(last.median_price / weekAgo.median_price - 1) : "–"}</div><div class="note">median price</div></div>
           <div class="card kpi span-3"><div class="label">Average sale price</div><div class="value">${money(t?.sale_price)}</div><div class="note">TradeSkillMaster, region</div></div>
           <div class="card kpi span-3"><div class="label">Sold per day</div><div class="value">${t?.daily_sales == null ? "–" : Math.round(t.daily_sales).toLocaleString()}</div><div class="note">sale rate ${pct(t?.avg_sale_rate)}</div></div>
@@ -877,7 +877,7 @@
           <div class="card span-4">
             <h2>${scope === "All rulesets" ? "Every auction house today" : `${esc(scope)} auction houses today`}</h2>
             <p class="hint">Median price and quantity listed, by ruleset and faction.</p>
-            <div class="scroll"><table><thead><tr><th>Ruleset</th><th>Faction</th><th class="num">Median</th><th class="num">Lowest</th><th class="num">Listed</th></tr></thead><tbody>
+            <div class="scroll"><table><thead><tr><th>Ruleset</th><th>Faction</th><th class="num">Median list</th><th class="num">Lowest list</th><th class="num">Listed</th></tr></thead><tbody>
               ${rulesets.map(h => `<tr><td>${esc(h.ruleset)}</td><td class="${esc(h.faction)}">${esc(h.faction)}</td>
                 <td class="num">${money(h.median_price)}</td><td class="num">${money(h.min_price)}</td><td class="num">${(h.quantity_listed ?? 0).toLocaleString()}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Not listed in any auction house today.</td></tr>`}
             </tbody></table></div>
@@ -1197,7 +1197,7 @@
     const other = home === "Horde" ? "Alliance" : "Horde";
     const hk = home?.toLowerCase(), ok = other.toLowerCase();
     const empty = (msg, cols) => `<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
-    document.getElementById("x-a-home").textContent = home ? `Sell in ${home}` : "Sell at home";
+    document.getElementById("x-a-home").textContent = home ? `Lists at in ${home}` : "Lists at home";
     document.getElementById("x-a-sold").textContent = home ? `${home} sells a day` : "Home sells a day";
     document.getElementById("x-b-home").textContent = home ? `Buy in ${home}` : "Buy at home";
     document.getElementById("x-a-hint").textContent = home
@@ -1513,7 +1513,7 @@
       const out = rows.filter(r => r.price_now != null || r.listed_now != null).filter(r => {
         const k = `${r.item_id}:${r.via_name ?? ""}`; if (seen.has(k)) return false; seen.add(k); return true;
       }).sort((a, b) => (change(b) ?? -Infinity) - (change(a) ?? -Infinity) || String(a.quest).localeCompare(String(b.quest)));
-      box.innerHTML = `<div class="scroll"><table><thead><tr><th>Item</th><th>Why</th><th class="num">Asked for</th><th class="num">7 days ago</th><th class="num">Price now</th><th class="num">Change</th><th class="num">Listed</th></tr></thead><tbody>
+      box.innerHTML = `<div class="scroll"><table><thead><tr><th>Item</th><th>Why</th><th class="num">Asked for</th><th class="num">Listed at 7 days ago</th><th class="num">Lists at now</th><th class="num">Change</th><th class="num">Listed</th></tr></thead><tbody>
         ${out.map(r => { const m = byId.get(r.item_id) ?? {}; return `<tr>
           <td>${itemLink({ item_id: r.item_id, name: r.name, quality: r.quality })}</td>
           <td>${r.role === "turn-in" ? `turn in: ${esc(r.quest)}` : `crafts ${esc(r.via_name)} (${esc(r.quest)})`}</td>
@@ -1798,7 +1798,7 @@
     document.getElementById("k-crafts").textContent = rows.length.toLocaleString();
     document.getElementById("k-crafts-n").textContent = best ? `best: ${best.product_name}, ${moneyText(best.profit)} a craft` : "with the filters above";
     document.querySelector("#t-crafts thead").innerHTML = `<tr><th>Makes</th><th>Learn</th>${allHouses ? "<th>House</th>" : ""}
-      <th class="num">Cost a craft</th><th class="num">Sells for</th><th class="num">Profit a craft${bestUseOn() ? "<br>at its best use" : ""}</th>
+      <th class="num">Cost a craft</th><th class="num">Lists at</th><th class="num">Profit a craft${bestUseOn() ? "<br>at its best use" : ""}</th>
       <th class="num" title="The product's typical price each day for the last week, where it sells">7 days</th>
       <th class="num" title="Estimated sales a day in the house it sells in (our hourly snapshots, last 7 days)">Sold / day</th></tr>`;
     const cols = allHouses ? 8 : 7;
@@ -2090,7 +2090,7 @@
         }).join("")}</tbody></table></div>` : `<p class="empty">No auction house price for ${esc(r.product_name)} here.</p>`;
       const dataNote = `${(r.product_listed ?? 0).toLocaleString()} listed now where it sells; ${r.sold_per_day == null || r.sold_per_day < 0.05 ? "no sales seen there in the last week" : `about ${r.sold_per_day.toFixed(1)} sold a day there`} (our estimates from the hourly snapshots)${r.sold_per_day_tsm != null ? `; TradeSkillMaster sees about ${r.sold_per_day_tsm.toFixed(1)} a day across the whole region` : ""}. Prices are each house's 10th percentile, so a big order climbs past it.`;
       const depositTip = r.venue?.plan ? plainText(depositNote(r.venue.plan, r.units_made * n, r.venue.where === "blackwater" ? "Blackwater" : `the ${venueName(r.venue)} house`)) : null;
-      const reagentsHtml = `<div class="scroll"><table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody>${
+      const reagentsHtml = `<div class="scroll"><table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Pay each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody>${
         lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td><td>${esc(x.buy_at)}</td>
           <td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
           <td class="num ${onAh(x) && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>` +
@@ -2473,7 +2473,7 @@
         <span class="hint" style="margin:0">${esc(r.recipe_name)} · skill ${st.from}–${st.to} · ${st.crafts} expected for this step${r.units_made > 1 ? ` · makes ${Number(r.units_made.toFixed(1))} each` : ""}</span>
       </div>
       <p class="hint" style="margin:0 0 8px">Learn it: ${learnInfo(r, true).long}.</p>
-      <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody>
+      <table><thead><tr><th>Reagent</th><th class="num">Need</th><th>Buy from</th><th class="num">Pay each</th><th class="num">Total</th><th class="num">On the AH</th></tr></thead><tbody>
       ${lines.map(x => `<tr><td>${itemLink({ item_id: x.reagent_item_id, name: x.reagent_name })}</td><td class="num">${x.need.toLocaleString()}</td>
         <td>${esc(x.buy_at)}</td><td class="num">${money(x.unit)}</td><td class="num">${money(x.total)}</td>
         <td class="num ${onAh(x) && (x.listed ?? 0) < x.need ? "down" : ""}">${x.listed == null ? "–" : x.listed.toLocaleString()}</td></tr>`).join("")}
@@ -2642,7 +2642,7 @@
       const list = [...bosses.values()].map(b => ({ ...b, loot: b.items.reduce((a, x) => a + x.value, 0), items: b.items.sort((x, y) => y.value - x.value) }))
         .sort((a, b) => (b.gold + b.loot) - (a.gold + a.loot));
       const total = list.reduce((a, b) => a + b.gold + b.loot, 0);
-      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per kill</th><th class="num" title="Drops seen, out of the kills behind the rate">Seen</th><th class="num">Each</th><th class="num">Value per kill</th></tr></thead><tbody>
+      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per kill</th><th class="num" title="Drops seen, out of the kills behind the rate">Seen</th><th class="num" title="What it lists at on the auction house, or what a vendor pays">Price each</th><th class="num">Value per kill</th></tr></thead><tbody>
         ${list.map((b, i) => (i ? '<tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>' : "") +
           `<tr><td colspan="5"><b>${esc(b.name)}</b>${b.gold ? ` <span class="hint" style="margin:0">and ${money(b.gold)} in coin a kill</span>` : ""}</td><td class="num"><b>${b.gold + b.loot > 0 ? money(b.gold + b.loot) : "–"}</b></td></tr>` +
           b.items.map(x => `<tr><td style="padding-left:20px">${itemLink({ item_id: x.item_id, name: x.item_name, quality: x.quality })}${x.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
@@ -2688,7 +2688,7 @@
       };
       const steady = rows.filter(r => !r.is_long_shot), long = rows.filter(r => r.is_long_shot);
       const total = gold + [...steady, ...long].reduce((a, r) => a + (r.value ?? 0), 0);
-      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num">Each</th><th class="num">Value per run</th><th class="num">On the AH</th></tr></thead><tbody>
+      cell.innerHTML = `<table><thead><tr><th>Item</th><th>Sells</th><th class="num">Per run</th><th class="num" title="What it lists at on the auction house, or what a vendor pays">Price each</th><th class="num">Value per run</th><th class="num">On the AH</th></tr></thead><tbody>
         <tr><td colspan="4"><b>Gold</b> <span class="hint" style="margin:0">${bosses ? `from its ${d.boss_count ?? 0} bosses` : `from ${(d.mob_count ?? 0).toLocaleString()} mobs, ${d.boss_count ?? 0} of them bosses`}</span></td><td class="num"><b>${money(gold)}</b></td><td></td></tr>
         <tr class="gap" aria-hidden="true"><td colspan="6"></td></tr>
         ${section("Steady loot", "seen at least once in 10 runs", steady)}
@@ -2710,7 +2710,7 @@
       if (!box || !extra.length) return;
       box.innerHTML = `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:14px 0 4px">Also seen in Forever</h3>
         <p class="hint" style="margin:0 0 6px">Drops players running EG Link recorded here that Classic's loot tables don't have, per kill of the creature that dropped it (not in the run values above).</p>
-        <div class="scroll"><table><thead><tr><th>Item</th><th>From</th><th class="num">Per kill</th><th class="num">Seen</th><th class="num">Each</th><th class="num">Value per kill</th></tr></thead><tbody>
+        <div class="scroll"><table><thead><tr><th>Item</th><th>From</th><th class="num">Per kill</th><th class="num">Seen</th><th class="num" title="What it lists at on the auction house, or what a vendor pays">Price each</th><th class="num">Value per kill</th></tr></thead><tbody>
         ${extra.slice(0, 20).map(x => `<tr><td>${itemLink({ item_id: x.item_id, name: x.item_name, quality: x.quality })}${x.binding === "on pickup" ? ' <span class="badge">soulbound</span>' : ""}</td>
           <td>${esc(x.creature_name)}${x.is_boss ? ' <span class="badge">boss</span>' : ""}</td><td class="num">${perKill(x.chance)}</td>
           <td class="num">${Number(x.drops).toLocaleString()} of ${Number(x.kills).toLocaleString()}</td><td class="num">${x.unit ? money(x.unit) : "–"}</td><td class="num">${x.value ? money(x.value) : "–"}</td></tr>`).join("")}
