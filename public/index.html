@@ -93,7 +93,11 @@
   body { margin: 0; background: var(--page) fixed, var(--bg); color: var(--ink); min-height: 100vh;
          font: var(--text-size)/1.45 var(--text); }
   header, main, footer { max-width: 1180px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
-  header { padding-top: 20px; }
+  header { padding-top: 20px; position: relative; }
+  /* "More apps": the way back to the community's other apps, in the header's top right corner. */
+  .more-apps { position: absolute; top: 26px; right: 20px; color: var(--muted); font-size: 12px; text-decoration: none; white-space: nowrap; }
+  .more-apps::after { content: "\00a0\2197"; }
+  .more-apps:hover { color: var(--ink); text-decoration: underline; }
   h1 { margin: 0; font: 700 26px/1.15 var(--head); color: var(--head-ink); letter-spacing: .01em; }
   .sub { color: var(--muted); margin: 4px 0 14px; }
   nav { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
@@ -266,6 +270,7 @@
 </head>
 <body>
 <header>
+  <a class="more-apps" href="https://community.credibledata.com/apps/#wow-forever-market" target="_blank" rel="noopener">More apps</a>
   <h1>Forever Market</h1>
   <p class="sub" id="freshness">WoW: Forever auction house, US region · loading…</p>
   <div class="controls">
