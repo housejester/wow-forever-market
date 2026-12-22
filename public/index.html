@@ -104,6 +104,7 @@
      under the main row, smaller, while one of them is open. */
   nav { overflow-x: auto; scrollbar-width: thin; }
   nav button { flex: none; white-space: nowrap; }
+  nav[hidden] { display: none; }
   #subnav { border-bottom: 0; margin-top: 2px; }
   #subnav button { font-size: 13px; padding-top: 4px; padding-bottom: 4px; }
   #subnav button[aria-selected="true"] { background: none; color: var(--accent); border-bottom-color: var(--accent); border-radius: 0; text-shadow: none; }
@@ -2961,11 +2962,12 @@
   // at, less the cut and its other reagents (bought), per unit of this item.
   async function waysOut(house, f, id) {
     const fl = f.toLowerCase();
-    const [now, info, uses, market, pack] = await Promise.all([
+    const [now, info, uses, market, pack, makes] = await Promise.all([
       run("latest", `{ where: house_id = ${house} and item_id = ${Number(id)}; group_by: item_id; aggregate: p10_price, min_price, quantity_listed }`),
       run("items", `{ where: item_id = ${Number(id)}; select: item_id, name, quality, vendor_gold, disenchant_id }`),
       run("craft", `uses + { where: house_id = ${house} and reagent_item_id = ${Number(id)} }`),
-      rulesetMarket(mineRuleset()).catch(() => null), dePack(house, f).catch(() => null)]);
+      rulesetMarket(mineRuleset()).catch(() => null), dePack(house, f).catch(() => null),
+      run("craft", `opportunities + { where: house_id = ${house} and recipes.product_item_id = ${Number(id)} }`).catch(() => [])]);
     const it = info[0] ?? { item_id: id, name: `Item ${id}` };
     const recipes = uses[0]?.used_in ?? [];
     const ops = recipes.length ? await run("craft", `opportunities + { where: house_id = ${house} and recipe_id ~ f'${recipes.map(x => Number(x.recipe_id)).join(", ")}' }`) : [];
@@ -2996,7 +2998,7 @@
     // on paper: Cloak of Earth and Sky over Mooncloth Bag) follow in their own group.
     opts.sort((a, b) => b.per - a.per);
     const sells = opts.filter(o => outRated(o)), paper = opts.filter(o => !outRated(o));
-    return { it, list, usual, sold, opts: [...sells, ...paper], sells, paper };
+    return { it, list, usual, sold, opts: [...sells, ...paper], sells, paper, ops, makes, recipes, market };
   }
   // A craft whose product rarely sells is worth more on paper than in your mailbox.
   const outBadge = (o) => o.kind !== "craft" ? "" : (o.sold ?? 0) < 1 ? ' <span class="badge conf-low">rarely sells</span>'
@@ -3009,17 +3011,42 @@
     <td class="num">${o.sold == null ? "–" : o.sold < 1 ? "under 1" : Math.round(o.sold).toLocaleString()}</td></tr>`).join("");
 
   // ---- an item's Use it ------------------------------------------------------------
-  const useit = { item: null, n: null, mode: "held", timer: null };
+  const useit = { item: null, n: null, mode: "held", timer: null, all: false };
+  // Craft with it: each recipe that uses the item (and each that makes it) as Earn shows a craft:
+  // what a craft costs (the item at what selling it brings when you hold it), what its product
+  // lists at, what you get, and the profit. What sells comes first.
+  function craftRows(w, id, f, list, showAll) {
+    const fl = f.toLowerCase(), cut = cutOf(f);
+    const rows = list.filter(o => o.sale_value != null).map(o => {
+      const u = w.recipes.find(x => Number(x.recipe_id) === Number(o.recipe_id));
+      const saving = u && held(id) && !u.from_vendor ? u.quantity * (u.unit_price ?? 0) * cut : 0;
+      const cost = (o.craft_cost ?? 0) - saving;
+      const sold = w.market?.byItem?.get(Number(o.product_item_id))?.[`${fl}_sold_per_day`] ?? null;
+      return { ...o, qty: u?.quantity, cost, profit: o.sale_value - cost, sold, saving };
+    });
+    const sells = rows.filter(r => (r.sold ?? 0) >= 1).sort((a, b) => b.profit - a.profit);
+    const paper = rows.filter(r => (r.sold ?? 0) < 1).sort((a, b) => b.profit - a.profit);
+    const row = (r) => `<tr><td>${itemLink({ item_id: r.product_item_id, name: r.product_name, quality: r.product_quality })}${(r.sold ?? 0) < 1 ? ' <span class="badge conf-low">rarely sells</span>' : r.sold < 5 ? ' <span class="badge conf-medium">slow</span>' : ""}
+      <span class="sub-line">${esc(r.profession)}${r.has_cooldown ? ", cooldown" : ""}${r.learn_skill ? ` · skill ${r.learn_skill}` : ""}${r.saving > 0 ? " · yours counts at what selling it brings" : ""}</span></td>
+      <td class="num">${r.qty ?? "–"}</td><td class="num">${money(r.cost)}</td><td class="num">${money(r.product_price)}${r.units_made > 1 ? `<span class="sub-line">each, makes ${r.units_made}</span>` : ""}</td>
+      <td class="num">${money(r.sale_value)}</td><td class="num">${signedMoney(r.profit)}</td>
+      <td class="num">${r.sold == null ? "–" : r.sold < 1 ? "under 1" : Math.round(r.sold).toLocaleString()}</td></tr>`;
+    const shownSells = showAll ? sells : sells.slice(0, 10), shownPaper = showAll ? paper : paper.slice(0, 3);
+    return { html: shownSells.map(row).join("") + (paper.length ? `<tr><td colspan="7" class="hint" style="padding-top:10px">Worth more on paper, but they rarely sell here:</td></tr>${shownPaper.map(row).join("")}` : ""),
+      hidden: sells.length + paper.length - shownSells.length - shownPaper.length, count: rows.length };
+  }
+  const moreButton = (hidden, all, attr) => hidden > 0 ? `<button type="button" class="btn-mini" ${attr}>Show ${hidden} more</button>`
+    : all ? `<button type="button" class="btn-mini" ${attr}>Show fewer</button>` : "";
   async function drawUseIt(id) {
     const box = document.getElementById("i-useit");
     if (!box) return;
-    if (useit.item !== id) { useit.item = id; useit.n = null; }
+    if (useit.item !== id) { useit.item = id; useit.n = null; useit.all = false; }
     const focused = document.activeElement?.id === "ui-n";
     const house = mineHouse(), f = mineFaction();
     try {
       const w = await waysOut(house, f, id);
       if (currentItem !== id || mineHouse() !== house) return;
-      const n = useit.n ?? held(id)?.q ?? 20, isHeld = useit.mode === "held";
+      const n = useit.n ?? held(id)?.q ?? 20, isHeld = useit.mode === "held", isCraft = useit.mode === "craft";
       const sellNow = w.opts.find(o => o.name === "Sell it now");
       const best = w.opts.find(outRated);
       const buyTop = w.opts.find(o => (o.kind === "craft" && outRated(o)) || o.kind === "de");
@@ -3033,14 +3060,14 @@
         <div class="controls" style="margin:0">
           <label>I have <input type="number" id="ui-n" min="1" max="99999" value="${n}" style="width:80px"></label>
           <span class="chips" id="ui-mode" role="group" aria-label="Where it comes from">
-            <button type="button" data-v="held" aria-pressed="${isHeld}">Already have them</button><button type="button" data-v="buy" aria-pressed="${!isHeld}">Would buy them</button></span>
+            <button type="button" data-v="held" aria-pressed="${isHeld}">Already have them</button><button type="button" data-v="buy" aria-pressed="${useit.mode === "buy"}">Would buy them</button><button type="button" data-v="craft" aria-pressed="${isCraft}">Craft with it</button></span>
           ${haveButton(id, w.it.name, false)}${!faction() ? ` <span class="mine-house"></span>` : ""}
         </div>
-        <div class="verdict">${verdict}</div>
+        ${isCraft ? useitCrafts(w, id, f) : `<div class="verdict">${verdict}</div>
         <div class="scroll"><table><thead><tr><th>Do</th><th class="num">You get, each</th><th class="num">For your ${n.toLocaleString()}</th><th class="num">Other reagents to buy</th><th class="num">Sells a day here</th></tr></thead><tbody>
-        ${outRows(w.sells.slice(0, 10), best, isHeld, n)}
-        ${w.paper.length ? `<tr><td colspan="5" class="hint" style="padding-top:10px">Worth more on paper, but they rarely sell here:</td></tr>${outRows(w.paper.slice(0, 4), null, isHeld, n)}` : ""}
-        </tbody></table></div>${w.sells.length > 10 || w.paper.length > 4 ? `<p class="hint" style="margin:6px 0 0">And ${Math.max(0, w.sells.length - 10) + Math.max(0, w.paper.length - 4)} more uses, each bringing less.</p>` : ""}`;
+        ${outRows(useit.all ? w.sells : w.sells.slice(0, 10), best, isHeld, n)}
+        ${w.paper.length ? `<tr><td colspan="5" class="hint" style="padding-top:10px">Worth more on paper, but they rarely sell here:</td></tr>${outRows(useit.all ? w.paper : w.paper.slice(0, 4), null, isHeld, n)}` : ""}
+        </tbody></table></div>${moreButton(useit.all ? 0 : Math.max(0, w.sells.length - 10) + Math.max(0, w.paper.length - 4), useit.all, "data-ui-more")}`}`;
       fillMineHouse();
       if (focused) { const el = document.getElementById("ui-n"); el.focus(); el.setSelectionRange?.(String(n).length, String(n).length); }
     } catch (e) { box.innerHTML = ""; showError("Use it", e); }
@@ -3051,10 +3078,20 @@
     clearTimeout(useit.timer);
     useit.timer = setTimeout(() => drawUseIt(currentItem), 300);
   });
+  function useitCrafts(w, id, f) {
+    const uses = craftRows(w, id, f, w.ops, useit.all), makes = craftRows(w, id, f, w.makes, true);
+    return `<p class="hint" style="margin:8px 0 6px">Each craft as Earn shows it: what a craft costs with every reagent bought${held(id) ? " (yours of this item counts at what selling it brings)" : ""}, what its product lists at, what you get after the cut, and the profit.</p>
+      ${uses.count ? `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:10px 0 4px">Crafts that use it</h3>
+      <div class="scroll"><table><thead><tr><th>Makes</th><th class="num">Uses</th><th class="num">Cost a craft</th><th class="num">Lists at</th><th class="num">You get</th><th class="num">Profit a craft</th><th class="num">Sells a day here</th></tr></thead><tbody>${uses.html}</tbody></table></div>
+      ${moreButton(uses.hidden, useit.all, "data-ui-more")}` : '<p class="hint">No priced recipe uses it here.</p>'}
+      ${makes.count ? `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:14px 0 4px">Crafts that make it</h3>
+      <div class="scroll"><table><thead><tr><th>Makes</th><th class="num">Uses</th><th class="num">Cost a craft</th><th class="num">Lists at</th><th class="num">You get</th><th class="num">Profit a craft</th><th class="num">Sells a day here</th></tr></thead><tbody>${makes.html}</tbody></table></div>` : ""}`;
+  }
   document.addEventListener("click", (ev) => {
+    if (ev.target.closest?.("[data-ui-more]")) { useit.all = !useit.all; drawUseIt(currentItem); return; }
     const b = ev.target.closest?.("#ui-mode button");
     if (!b) return;
-    useit.mode = b.dataset.v === "buy" ? "buy" : "held";
+    useit.mode = ["buy", "craft"].includes(b.dataset.v) ? b.dataset.v : "held";
     drawUseIt(currentItem);
   });
 
@@ -3116,9 +3153,19 @@
       ${key && breakEven > 0 && best.profit > 0 ? `<p class="hint" style="margin:8px 0 0">Buying ${esc(key.reagent_name)} for this pays up to ${money(breakEven)} each; it lists at ${money(key.ah_price)}.</p>` : ""}
       <div data-then="${Number(best.product_item_id)}"></div></div>`;
   }
+  const thenAll = new Set();   // product ids whose Then shows every use
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest?.("[data-then-more]");
+    if (!b) return;
+    const id = Number(b.dataset.thenMore), el = document.querySelector(`[data-then="${id}"]`);
+    if (thenAll.has(id)) thenAll.delete(id); else thenAll.add(id);
+    if (el) fillThen(mineHouse(), mineFaction(), id, el.dataset.name, Number(el.dataset.depth || 0));
+  });
   async function fillThen(house, f, id, name, depth) {
     const el = document.querySelector(`[data-then="${Number(id)}"]`);
     if (!el) return;
+    el.dataset.name = name; el.dataset.depth = String(depth);
+    const all = thenAll.has(Number(id));
     try {
       const w = await waysOut(house, f, id);
       if (mineHouse() !== house) return;
@@ -3127,9 +3174,9 @@
           <td class="num">${o.sold == null ? "–" : o.sold < 1 ? "under 1" : Math.round(o.sold).toLocaleString()}</td></tr>`;
       el.innerHTML = `<h3 style="font:700 14px var(--head);color:var(--head-ink);margin:14px 0 4px">Then: sell the ${esc(name)}, or use it?</h3>
         <div class="scroll"><table><thead><tr><th>Do</th><th class="num">You get, each</th><th class="num">Sells a day here</th></tr></thead><tbody>
-        ${[...w.sells.filter(o => o.kind !== "craft"), ...w.sells.filter(o => o.kind === "craft").slice(0, 5)].sort((a, b) => b.per - a.per).map(row).join("")}
-        ${w.paper.length ? `<tr><td colspan="3" class="hint" style="padding-top:10px">Worth more on paper, but they rarely sell here:</td></tr>${w.paper.slice(0, 2).map(row).join("")}` : ""}
-        </tbody></table></div>${best?.kind === "craft" ? `<div data-then="${Number(best.product)}"></div>` : ""}`;
+        ${[...w.sells.filter(o => o.kind !== "craft"), ...w.sells.filter(o => o.kind === "craft").slice(0, all ? Infinity : 5)].sort((a, b) => b.per - a.per).map(row).join("")}
+        ${w.paper.length ? `<tr><td colspan="3" class="hint" style="padding-top:10px">Worth more on paper, but they rarely sell here:</td></tr>${w.paper.slice(0, all ? Infinity : 2).map(row).join("")}` : ""}
+        </tbody></table></div>${moreButton(all ? 0 : Math.max(0, w.sells.filter(o => o.kind === "craft").length - 5) + Math.max(0, w.paper.length - 2), all, `data-then-more="${Number(id)}"`)}${best?.kind === "craft" ? `<div data-then="${Number(best.product)}"></div>` : ""}`;
       // One step on when the best use is a craft whose product sells steadily itself.
       if (depth < 1 && best?.kind === "craft" && (best.sold ?? 0) >= 20 && best.product !== id) fillThen(house, f, best.product, best.what, depth + 1);
     } catch { el.innerHTML = ""; }
